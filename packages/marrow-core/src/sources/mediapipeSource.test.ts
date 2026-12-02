@@ -32,6 +32,8 @@ function fakeVideo() {
   return {
     muted: false,
     playsInline: false,
+    videoWidth: 0,
+    videoHeight: 0,
     srcObject: undefined as unknown,
     play: vi.fn(async () => {}),
     pause: vi.fn(),
@@ -177,6 +179,24 @@ describe('createMediaPipeSource', () => {
     expect(frames).toHaveLength(1);
     expect(lost).toHaveLength(1);
     expect(lost[0]).toBeGreaterThan(frames[0]!.t);
+    source.stop();
+  });
+
+  it('tags frames with the video aspect ratio (width / height) so angles are aspect-correct', async () => {
+    const { stream } = fakeStream();
+    const { video, source, frames } = setup(async () => stream);
+    mp.detect.mockReturnValue({ landmarks: [pose] });
+    await source.start();
+    video.step();
+    video.videoWidth = 1280;
+    video.videoHeight = 720;
+    video.step();
+    expect(frames).toHaveLength(2);
+    // Unknown dimensions: no aspect, so metrics fall back to the raw normalised coordinates.
+    expect(frames[0]!.aspect).toBeUndefined();
+    expect(frames[1]!.aspect).toBeCloseTo(1280 / 720, 12);
+    // Landmarks stay in normalised [0, 1] image space for drawing.
+    expect(frames[1]!.landmarks[10]).toEqual(pose[10]);
     source.stop();
   });
 

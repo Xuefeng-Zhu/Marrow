@@ -154,8 +154,12 @@ export function createEngine(spec: MovementSpec): Engine {
     const cur = current === null ? null : phases[current]!.id;
     rules.forEach((rule, i) => {
       const v = values[rule.metric]!;
-      if (Number.isNaN(v)) return;
       const rs = ruleStates[i]!;
+      // An invalid frame breaks the violation run, so the debounce restarts. The latch is kept.
+      if (Number.isNaN(v)) {
+        rs.violStart = null;
+        return;
+      }
       const h = ruleHyst[i]!;
       if (rs.latched) {
         const clear = (rule.max === undefined || v <= rule.max - h) && (rule.min === undefined || v >= rule.min + h);
@@ -215,7 +219,10 @@ export function createEngine(spec: MovementSpec): Engine {
         const m = holdMetric[i];
         if (m !== undefined && !Number.isNaN(values[m]!)) holdValidT[i] = t;
       });
-      if (Object.values(values).every((v) => Number.isNaN(v))) return events;
+      if (Object.values(values).every((v) => Number.isNaN(v))) {
+        for (const rs of ruleStates) rs.violStart = null;
+        return events;
+      }
       romDefs.forEach((def, i) => {
         const v = values[def.metric]!;
         if (Number.isNaN(v)) return;

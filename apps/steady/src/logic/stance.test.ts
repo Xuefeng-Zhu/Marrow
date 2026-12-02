@@ -8,8 +8,9 @@ const CAP = 30000;
 
 const start = (t: number): MarrowEvent => ({ type: 'hold:start', t, holdId: 'stance' });
 const tick = (t: number, elapsedMs: number): MarrowEvent => ({ type: 'hold:tick', t, holdId: 'stance', elapsedMs });
-const end = (t: number, reason: 'released' | 'lost-pose'): MarrowEvent => ({
-  type: 'hold:end', t, holdId: 'stance', durationMs: 0, reason,
+/** `durationMs` is what the engine reports: last in-pose frame minus the hold start. */
+const end = (t: number, reason: 'released' | 'lost-pose', durationMs: number): MarrowEvent => ({
+  type: 'hold:end', t, holdId: 'stance', durationMs, reason,
 });
 const sway = (t: number, ruleId = 'sway-limit'): MarrowEvent => ({ type: 'form:warning', t, ruleId, message: 'Steady yourself', value: 0.3 });
 
@@ -21,7 +22,7 @@ function run(events: MarrowEvent[], cap?: number) {
 
 describe('stance timer unit cases', () => {
   it('has no result before hold:start', () => {
-    const t = run([sway(500), end(900, 'released')]);
+    const t = run([sway(500), end(900, 'released', 400)]);
     expect(t.result()).toBeNull();
     expect(t.state.status).toBe('waiting');
   });
@@ -33,12 +34,23 @@ describe('stance timer unit cases', () => {
   });
 
   it('stops on released and rounds down to one decimal', () => {
-    const t = run([start(1000), end(14570, 'released')]);
+    const t = run([start(1000), end(14570, 'released', 13570)]);
     expect(t.result()).toEqual({ seconds: 13.5, reason: 'released' });
   });
 
   it('stops on lost-pose', () => {
-    expect(run([start(0), end(4200, 'lost-pose')]).result()).toEqual({ seconds: 4.2, reason: 'lost-pose' });
+    expect(run([start(0), end(4800, 'lost-pose', 4200)]).result()).toEqual({ seconds: 4.2, reason: 'lost-pose' });
+  });
+
+  it('lost-pose counts up to the last in-pose frame, not the time the loss is detected', () => {
+    // Hold from 1000 to 5000 ms, loss detected at 6100 ms.
+    const t = run([start(1000), tick(5000, 4000), end(6100, 'lost-pose', 4000)]);
+    expect(t.result()).toEqual({ seconds: 4, reason: 'lost-pose' });
+    expect(t.state.elapsedMs).toBe(4000);
+  });
+
+  it('a lost-pose detected after the cap but held for less than the cap is not reported as cap', () => {
+    expect(run([start(1000), end(6100, 'lost-pose', 4000)], 4500).result()).toEqual({ seconds: 4, reason: 'lost-pose' });
   });
 
   it('stops on a sway warning after the start', () => {
@@ -51,7 +63,7 @@ describe('stance timer unit cases', () => {
 
   it('stops at the 30 second cap', () => {
     expect(run([start(1000), tick(31000, 30000)]).result()).toEqual({ seconds: 30, reason: 'cap' });
-    expect(run([start(1000), end(40000, 'released')]).result()).toEqual({ seconds: 30, reason: 'cap' });
+    expect(run([start(1000), end(40000, 'released', 39000)]).result()).toEqual({ seconds: 30, reason: 'cap' });
   });
 
   it('supports a custom cap', () => {
@@ -74,7 +86,7 @@ describe('stance timer unit cases', () => {
   });
 
   it('does not change after the stop (R8.6)', () => {
-    const t = run([start(1000), end(5000, 'released'), sway(6000), end(7000, 'lost-pose'), tick(8000, 7000)]);
+    const t = run([start(1000), end(5000, 'released', 4000), sway(6000), end(7000, 'lost-pose', 5500), tick(8000, 7000)]);
     t.stopByUser(9000);
     expect(t.result()).toEqual({ seconds: 4, reason: 'released' });
   });
@@ -99,7 +111,7 @@ describe('early sway warning (finding: warning before hold:start)', () => {
   });
 
   it('later events do not change the early sway result', () => {
-    const t = run([sway(1300), start(1000), end(5000, 'released')]);
+    const t = run([sway(1300), start(1000), end(5000, 'released', 4000)]);
     expect(t.result()).toEqual({ seconds: 0.3, reason: 'sway' });
   });
 
@@ -145,18 +157,24 @@ const rawArb = fc.record({
 
 function build(raws: Raw[], allowStart: boolean): MarrowEvent[] {
   let now = 1000;
+  let startT: number | null = null;
   const out: MarrowEvent[] = [];
   for (const r of raws) {
     now += r.dt;
     if (r.k === 'start') {
-      if (allowStart) out.push(start(now - r.lag));
+      if (allowStart) {
+        out.push(start(now - r.lag));
+        startT ??= now - r.lag;
+      }
       continue;
     }
+    // released ends at its own t; lost-pose is detected `lag` ms after the last in-pose frame.
+    const held = (lastValid: number) => (startT === null ? 0 : Math.max(0, lastValid - startT));
     if (r.k === 'tick') out.push(tick(now, 0));
     else if (r.k === 'swayWarn') out.push(sway(now));
     else if (r.k === 'otherWarn') out.push(sway(now, 'other'));
-    else if (r.k === 'released') out.push(end(now, 'released'));
-    else out.push(end(now, 'lost-pose'));
+    else if (r.k === 'released') out.push(end(now, 'released', held(now)));
+    else out.push(end(now, 'lost-pose', held(now - r.lag)));
   }
   return out;
 }
@@ -170,8 +188,8 @@ function expectedReason(events: MarrowEvent[]): StanceStop | null {
   if (early.length > 0) return Math.min(...early.map((e) => e.t)) - startT >= CAP ? 'cap' : 'sway';
   for (const e of events.slice(idx + 1)) {
     if (e.t < startT) continue;
+    if (e.type === 'hold:end') return e.durationMs >= CAP ? 'cap' : e.reason;
     if (e.t - startT >= CAP) return 'cap';
-    if (e.type === 'hold:end') return e.reason;
     if (e.type === 'form:warning' && e.ruleId === 'sway-limit') return 'sway';
   }
   return null;
@@ -226,6 +244,49 @@ describe('stance timer properties', () => {
         const exp = expectedReason(events);
         if (r === null) return exp === null;
         return exp === r.reason && ['lost-pose', 'released', 'sway', 'cap', 'user'].includes(r.reason);
+      }),
+      RUNS,
+    );
+  });
+
+  // Property 13 (R8.2, R8.3): over whole sequences, the result is the first stop in time order, where a hold:end stops at
+  // startT + durationMs (the last in-pose frame) rather than at its detection time.
+  it('P13b the result seconds and reason match the first stop, with hold:end stopping at startT + durationMs', () => {
+    const model = (events: MarrowEvent[], userT: number | null): { seconds: number; reason: StanceStop } | null => {
+      const idx = events.findIndex((e) => e.type === 'hold:start');
+      if (idx < 0) return null;
+      const startT = events[idx]!.t;
+      const out = (stopT: number, reason: StanceStop) => {
+        const ms = Math.max(0, stopT - startT);
+        return ms >= CAP ? { seconds: 30, reason: 'cap' as const } : { seconds: Math.floor(ms / 100) / 10, reason };
+      };
+      const early = events.slice(0, idx).filter((e) => e.type === 'form:warning' && e.ruleId === 'sway-limit' && e.t >= startT);
+      if (early.length > 0) return out(Math.min(...early.map((e) => e.t)), 'sway');
+      for (const e of events.slice(idx + 1)) {
+        if (e.t < startT) continue;
+        if (e.type === 'hold:end') return out(startT + e.durationMs, e.reason);
+        if (e.t - startT >= CAP) return out(e.t, 'cap');
+        if (e.type === 'form:warning' && e.ruleId === 'sway-limit') return out(e.t, 'sway');
+      }
+      return userT === null ? null : out(userT, 'user');
+    };
+    fc.assert(
+      fc.property(seq, fc.option(fc.integer({ min: 0, max: 300_000 }), { nil: null }), (raws, userT) => {
+        const events = build(raws, true);
+        const timer = run(events);
+        if (userT !== null) timer.stopByUser(userT);
+        expect(timer.result()).toEqual(model(events, userT));
+      }),
+      RUNS,
+    );
+  });
+
+  it('P16b a hold:end stop reports the held duration (durationMs), capped, rounded down to 0.1 s', () => {
+    fc.assert(
+      fc.property(fc.integer({ min: 0, max: 100_000 }), fc.integer({ min: 0, max: 40_000 }), fc.integer({ min: 0, max: 5000 }), fc.boolean(), (lift, held, lag, lost) => {
+        const r = run([start(lift), end(lift + held + (lost ? lag : 0), lost ? 'lost-pose' : 'released', held)]).result();
+        const ms = Math.min(held, CAP);
+        expect(r).toEqual({ seconds: Math.floor(ms / 100) / 10, reason: held >= CAP ? 'cap' : lost ? 'lost-pose' : 'released' });
       }),
       RUNS,
     );

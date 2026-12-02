@@ -170,6 +170,12 @@ describe('LandmarkSmoother', () => {
     expect(s.smooth(frame(66, 0.5))).toEqual(frame(66, 0.5));
   });
 
+  it('keeps the frame aspect ratio', () => {
+    const s = new LandmarkSmoother();
+    expect(s.smooth({ ...frame(0, 0.3), aspect: 16 / 9 }).aspect).toBe(16 / 9);
+    expect('aspect' in s.smooth(frame(33, 0.3))).toBe(false);
+  });
+
   it('handles an empty frame', () => {
     expect(new LandmarkSmoother().smooth({ t: 5, landmarks: [] })).toEqual({ t: 5, landmarks: [] });
   });

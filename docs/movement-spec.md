@@ -61,6 +61,8 @@ Landmark names are the MediaPipe pose names such as `leftShoulder`, `rightKnee` 
 | `distance` | `points`: 2 landmarks | Distance in torso units (relative to the mid-shoulder to mid-hip length). |
 | `offset` | `points`: 2 landmarks, `axis`: `x` or `y` | Offset between the two points along the axis, in torso units. |
 
+All metrics are measured in true image proportions: when a frame has `aspect` (width / height, set by the webcam source), x and z are scaled by it first, so a 135° joint reads 135° on a 16:9 camera too.
+
 ## `phases`
 
 Each phase has `id`, `metric`, `min` and `max`. A rep is one pass through every phase in order and back to the first. Values between phases are neutral: the engine keeps the last phase.

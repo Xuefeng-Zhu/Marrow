@@ -56,6 +56,15 @@ describe('pausable camera source', () => {
     expect(times[5]! - times[4]!).toBe(50);
   });
 
+  it('passes the frame aspect ratio through', async () => {
+    const { inner, source } = setup();
+    const out: Frame[] = [];
+    source.onFrame((f) => out.push(f));
+    await source.start();
+    inner.emit({ ...frames[0]!, aspect: 16 / 9 });
+    expect(out[0]!.aspect).toBe(16 / 9);
+  });
+
   it('drops pose-lost notifications while paused', async () => {
     const { inner, source } = setup();
     const lost: number[] = [];

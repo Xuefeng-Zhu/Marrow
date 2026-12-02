@@ -742,6 +742,81 @@ describe('form warnings (R6d)', () => {
     );
   });
 
+  /** Frame where the rule metric `d` is NaN (a hip is hidden, so the torso scale is unknown) but `m0` stays valid. */
+  function ruleNaN(t: number): Frame {
+    const f = offsetFrame(t, 0.4);
+    f.landmarks[LM.leftHip] = { ...f.landmarks[LM.leftHip]!, visibility: 0 };
+    return f;
+  }
+  /** Frame where every metric is NaN (the elbow is hidden). */
+  function allNaN(t: number): Frame {
+    const f = offsetFrame(t, 0.4);
+    f.landmarks[LM.leftElbow] = { ...f.landmarks[LM.leftElbow]!, visibility: 0 };
+    return f;
+  }
+
+  it('restarts the debounce after a frame where only the rule metric is invalid', () => {
+    const engine = createEngine(formSpec({ max: 0.25 }));
+    const ev: MarrowEvent[] = [];
+    for (const t of [0, 100, 200]) ev.push(...engine.push(offsetFrame(t, 0.4)));
+    ev.push(...engine.push(ruleNaN(250)));
+    for (const t of [300, 400, 500]) ev.push(...engine.push(offsetFrame(t, 0.4)));
+    expect(ev.some((e) => e.type === 'form:warning')).toBe(false);
+    const w = engine.push(offsetFrame(600, 0.4)).filter((e) => e.type === 'form:warning');
+    expect(w).toMatchObject([{ t: 600, ruleId: 'r' }]);
+  });
+
+  it('restarts the debounce after a frame where every metric is invalid', () => {
+    const engine = createEngine(formSpec({ max: 0.25 }));
+    const ev: MarrowEvent[] = [];
+    for (const t of [0, 100, 200]) ev.push(...engine.push(offsetFrame(t, 0.4)));
+    ev.push(...engine.push(allNaN(250)));
+    for (const t of [300, 400, 500]) ev.push(...engine.push(offsetFrame(t, 0.4)));
+    expect(ev.some((e) => e.type === 'form:warning')).toBe(false);
+    expect(engine.push(offsetFrame(600, 0.4)).filter((e) => e.type === 'form:warning')).toHaveLength(1);
+  });
+
+  it('P19b (form debounce across invalid frames): a warning needs an unbroken run of valid violating frames', () => {
+    type Kind = 'viol' | 'ok' | 'ruleNaN' | 'allNaN';
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(fc.constantFrom<Kind>('viol', 'viol', 'viol', 'ok', 'ruleNaN', 'allNaN'), fc.integer({ min: 1, max: 250 })), {
+          maxLength: 60,
+        }),
+        (steps) => {
+          const spec = formSpec({ max: 0.25 });
+          const debounce = spec.formRules![0]!.debounceMs;
+          const engine = createEngine(spec);
+          let t = 0;
+          // Model: the run restarts on any frame that is not a valid violation; a compliant frame clears the latch.
+          let runStart: number | null = null;
+          let latched = false;
+          const expected: number[] = [];
+          const actual: number[] = [];
+          for (const [kind, dt] of steps) {
+            t += dt;
+            const f = kind === 'viol' ? offsetFrame(t, 0.4) : kind === 'ok' ? offsetFrame(t, 0) : kind === 'ruleNaN' ? ruleNaN(t) : allNaN(t);
+            for (const e of engine.push(f)) if (e.type === 'form:warning') actual.push(e.t);
+            if (kind === 'viol') {
+              if (latched) continue;
+              runStart ??= t;
+              if (t - runStart >= debounce) {
+                expected.push(t);
+                latched = true;
+                runStart = null;
+              }
+            } else {
+              runStart = null;
+              if (kind === 'ok') latched = false;
+            }
+          }
+          expect(actual).toEqual(expected);
+        },
+      ),
+      RUNS,
+    );
+  });
+
   it('P22 (form rearm): a compliant value inside the margin re-arms the rule, for any metric kind', () => {
     const kinds = fc.constantFrom('offset', 'angle');
     fc.assert(

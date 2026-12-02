@@ -35,7 +35,7 @@ type Landmarker = {
  * A `PoseSource` backed by the webcam and the MediaPipe Pose Landmarker. Inference runs on
  * device. `@mediapipe/tasks-vision` is imported lazily inside `start()`. Failures are reported
  * through `onError`; `start()` never throws. Frames without a pose call `onPoseLost(t)` and
- * deliver no `Frame`. Timestamps are cumulative milliseconds across starts and strictly increase, even after a restart.
+ * deliver no `Frame`. Frames carry `aspect` (video width / height) once the video size is known. Timestamps are cumulative milliseconds across starts and strictly increase, even after a restart.
  */
 export function createMediaPipeSource(opts: MediaPipeSourceOptions = {}): PoseSource {
   const frameListeners = new Set<(f: Frame) => void>();
@@ -98,6 +98,9 @@ export function createMediaPipeSource(opts: MediaPipeSourceOptions = {}): PoseSo
             t,
             landmarks: pose.map((p) => ({ x: p.x, y: p.y, z: p.z, visibility: p.visibility ?? 0 })),
           };
+          // Normalised x is a fraction of the width and y of the height; metrics need the ratio.
+          const { videoWidth: w, videoHeight: h } = video;
+          if (w > 0 && h > 0) frame.aspect = w / h;
           for (const fn of [...frameListeners]) fn(frame);
         } else {
           for (const fn of [...lostListeners]) fn(t);
