@@ -160,3 +160,98 @@ describe('evaluateMetrics', () => {
     );
   });
 });
+
+describe('aspect correction (frame.aspect)', () => {
+  /** Joint positions in pixels, converted to MediaPipe normalised coordinates for a w x h frame. */
+  function pixelFrame(w: number, h: number, px: Record<number, [number, number, number?]>, aspect?: number): Frame {
+    const f = frame();
+    for (const [i, [x, y, z = 0]] of Object.entries(px)) {
+      // MediaPipe: x and z are divided by the width, y by the height.
+      f.landmarks[Number(i)] = { x: x / w, y: y / h, z: z / w, visibility: 1 };
+    }
+    return aspect === undefined ? f : { ...f, aspect };
+  }
+
+  it('measures a true 135 degree elbow on a 1280x720 frame as 135, not ~150.6', () => {
+    const elbow: [number, number] = [640, 360];
+    // Shoulder straight above the elbow, wrist 135 degrees from it.
+    const shoulder: [number, number] = [640, 360 - 200];
+    const wrist: [number, number] = [640 + 200 * Math.sin((135 * Math.PI) / 180), 360 - 200 * Math.cos((135 * Math.PI) / 180)];
+    const px = { [LM.leftShoulder]: shoulder, [LM.leftElbow]: elbow, [LM.leftWrist]: wrist };
+    expect(evaluateMetrics(spec(), pixelFrame(1280, 720, px)).elbowXy).toBeCloseTo(150.64, 1);
+    const v = evaluateMetrics(spec(), pixelFrame(1280, 720, px, 1280 / 720));
+    expect(v.elbowXy).toBeCloseTo(135, 6);
+    expect(v.elbow).toBeCloseTo(135, 6);
+  });
+
+  it('P-aspect: angles, distances and offsets match pixel space for any frame size', () => {
+    const coord = fc.integer({ min: 0, max: 2000 });
+    const pt = fc.tuple(coord, coord, fc.integer({ min: -500, max: 500 }));
+    fc.assert(
+      fc.property(
+        fc.integer({ min: 160, max: 3840 }),
+        fc.integer({ min: 160, max: 3840 }),
+        pt,
+        pt,
+        pt,
+        (w, h, a, b, c) => {
+          const s = spec();
+          const px: Record<number, [number, number, number?]> = {
+            [LM.leftShoulder]: a,
+            [LM.rightShoulder]: [1200, 300],
+            [LM.leftHip]: [800, 1500],
+            [LM.rightHip]: [1200, 1500],
+            [LM.leftElbow]: b,
+            [LM.leftWrist]: c,
+          };
+          const v = evaluateMetrics(s, pixelFrame(w, h, px, w / h));
+          // The same scene in pixel space (scaled by 1/h, which leaves angles and torso ratios unchanged).
+          const ref = evaluateMetrics(s, pixelFrame(h, h, px));
+          for (const k of Object.keys(s.metrics)) {
+            if (Number.isNaN(ref[k]!)) expect(v[k]).toBeNaN();
+            else expect(v[k]).toBeCloseTo(ref[k]!, 6);
+          }
+        },
+      ),
+      RUNS,
+    );
+  });
+
+  // Property 5 (R3.8): normalisation must still hold once metrics are aspect-corrected.
+  it('P5 (normalisation, with aspect): distance and offset metrics are unchanged by uniform scaling at any aspect', () => {
+    const coord = fc.double({ min: 0.05, max: 0.95, noNaN: true });
+    const pt = fc.record({ x: coord, y: coord, z: fc.double({ min: -0.5, max: 0.5, noNaN: true }) });
+    fc.assert(
+      fc.property(
+        fc.array(pt, { minLength: 33, maxLength: 33 }),
+        fc.double({ min: 0.1, max: 10, noNaN: true }),
+        fc.double({ min: 0.25, max: 4, noNaN: true }),
+        (pts, k, aspect) => {
+          const f: Frame = { t: 0, landmarks: pts.map((p) => ({ ...p, visibility: 1 })), aspect };
+          const g: Frame = {
+            t: 0,
+            landmarks: f.landmarks.map((l) => ({ x: l.x * k, y: l.y * k, z: l.z * k, visibility: 1 })),
+            aspect,
+          };
+          // Avoid near-degenerate torsos in the corrected space, where float error dominates.
+          fc.pre(bodyScale({ t: 0, landmarks: f.landmarks.map((l) => ({ ...l, x: l.x * aspect, z: l.z * aspect })) }) > 0.05);
+          const a = evaluateMetrics(spec(), f);
+          const b = evaluateMetrics(spec(), g);
+          for (const name of ['reach', 'drift', 'lift']) {
+            if (Number.isNaN(a[name]!)) expect(b[name]).toBeNaN();
+            else expect(b[name]!).toBeCloseTo(a[name]!, 6);
+          }
+        },
+      ),
+      RUNS,
+    );
+  });
+
+  it('treats a missing aspect as 1 and does not mutate the frame', () => {
+    const f = frame();
+    const before = JSON.stringify(f);
+    expect(evaluateMetrics(spec(), { ...f, aspect: 1 })).toEqual(evaluateMetrics(spec(), f));
+    evaluateMetrics(spec(), { ...f, aspect: 2 });
+    expect(JSON.stringify(f)).toBe(before);
+  });
+});

@@ -55,7 +55,7 @@ export function createPausableSource(inner: PoseSource, opts: PausableSourceOpti
     const t = shifted(f.t);
     if (!first && lastOut !== null && t > lastOut) spacing = Math.max(1, t - lastOut);
     lastOut = t;
-    const out: Frame = { t, landmarks: f.landmarks };
+    const out: Frame = { ...f, t };
     for (const fn of [...frameListeners]) fn(out);
   }
 

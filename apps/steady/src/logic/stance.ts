@@ -24,7 +24,8 @@ const SWAY_RULE = 'sway-limit';
  *
  * `hold:start` carries the time the foot was lifted, but the engine emits it only after the hold's `minMs`, so a sway
  * warning can arrive before it. Such warnings are buffered. When `hold:start` arrives, the earliest buffered warning
- * with `t >= startT` ends the test with reason `sway`. Warnings from before the lift are dropped.
+ * with `t >= startT` ends the test with reason `sway`. Warnings from before the lift are dropped. A `hold:end` stops
+ * the timer at `startT + durationMs`, the last in-pose frame, not at the time the end was detected.
  */
 export function createStanceTimer(capMs = 30000): StanceTimer {
   const state: StanceState = { status: 'waiting', startT: null, elapsedMs: 0 };
@@ -61,12 +62,15 @@ export function createStanceTimer(capMs = 30000): StanceTimer {
     }
     const startT = state.startT as number;
     if (e.t < startT) return;
-    const elapsed = e.t - startT;
+    // `hold:end` can arrive well after the last in-pose frame (lost-pose waits for the gap), so it ends at
+    // start + durationMs rather than at its own `t`.
+    const endT = e.type === 'hold:end' ? startT + e.durationMs : e.t;
+    const elapsed = endT - startT;
     if (elapsed >= capMs) {
-      stopAt(e.t, 'cap');
+      stopAt(endT, 'cap');
       return;
     }
-    if (e.type === 'hold:end') stopAt(e.t, e.reason);
+    if (e.type === 'hold:end') stopAt(endT, e.reason);
     else if (e.type === 'form:warning' && e.ruleId === SWAY_RULE) stopAt(e.t, 'sway');
     else state.elapsedMs = Math.max(state.elapsedMs, elapsed);
   }

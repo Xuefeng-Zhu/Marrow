@@ -1,7 +1,7 @@
 import type { Frame } from '../types';
 import { OneEuroFilter, type OneEuroOptions } from './oneEuro';
 
-/** Applies one One-Euro filter per landmark per axis. Keeps `t` and `visibility` unchanged. */
+/** Applies one One-Euro filter per landmark per axis. Keeps `t`, `aspect` and `visibility` unchanged. */
 export class LandmarkSmoother {
   private filters: [OneEuroFilter, OneEuroFilter, OneEuroFilter][] = [];
 
@@ -23,7 +23,7 @@ export class LandmarkSmoother {
         visibility: lm.visibility,
       };
     });
-    return { t: frame.t, landmarks };
+    return frame.aspect === undefined ? { t: frame.t, landmarks } : { t: frame.t, landmarks, aspect: frame.aspect };
   }
 
   reset(): void {

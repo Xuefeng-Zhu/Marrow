@@ -18,14 +18,17 @@ function visible(l: Landmark | undefined, minVisibility: number): l is Landmark 
  * - `distance`: 3D distance divided by `bodyScale(frame)`.
  * - `offset`: `points[0] - points[1]` along the axis, divided by `bodyScale(frame)`.
  *
+ * Landmarks are first scaled to true proportions with `frame.aspect` (x and z times width / height).
+ *
  * A metric is `NaN` when any landmark it uses is missing or below `minVisibility`, when
  * the result is not finite, and, for `distance` and `offset`, when any torso landmark
  * used by `bodyScale` is below `minVisibility` or the torso length is zero.
  */
 export function evaluateMetrics(
   spec: Pick<MovementSpec, 'metrics' | 'minVisibility'>,
-  frame: Frame,
+  input: Frame,
 ): MetricValues {
+  const frame = aspectCorrected(input);
   const out: MetricValues = {};
   let scale: number | undefined;
   const torsoScale = (): number => {
@@ -54,4 +57,11 @@ export function evaluateMetrics(
     out[name] = Number.isFinite(value) ? value : NaN;
   }
   return out;
+}
+
+/** Landmarks in units of the image height: x and z (fractions of the width) times width / height. */
+function aspectCorrected(frame: Frame): Frame {
+  const a = frame.aspect;
+  if (a === undefined || a === 1 || !Number.isFinite(a) || a <= 0) return frame;
+  return { ...frame, landmarks: frame.landmarks.map((l) => ({ ...l, x: l.x * a, z: l.z * a })) };
 }
