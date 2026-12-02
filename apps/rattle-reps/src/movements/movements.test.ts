@@ -6,8 +6,9 @@
  * (read only): the value is `points[0][axis] - points[1][axis]`, divided by the torso length
  * (mid-shoulder to mid-hip). A `distance` metric is the 3D distance divided by the same length.
  * Image y grows downward, so `offset` on y is negative when the first point is above the second.
- * The lunge assumes the person faces towards +x (right), so a knee ahead of the ankle gives a
- * positive x offset.
+ * The lunge offsets set `facing: [leftFootIndex, leftHeel]`, so they are multiplied by the sign of
+ * toe x minus heel x: a knee ahead of the ankle is positive whichever way the user faces in the raw
+ * (unmirrored) camera image.
  */
 import { readFileSync, readdirSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';

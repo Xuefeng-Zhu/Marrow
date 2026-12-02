@@ -52,7 +52,7 @@ export const PRESENTATION: Readonly<Record<string, WorkoutPresentation>> = {
     },
     fixtureId: 'lunge',
     blurb: 'Left foot forward. Step down until the front knee bends, then rise.',
-    cameraTip: 'Stand side-on with your left foot forward, facing right, and keep your whole body in view.',
+    cameraTip: 'Stand side-on with your left side toward the camera and your left foot forward, whole body in view.',
   },
   'jumping-jack': {
     kind: 'reps',

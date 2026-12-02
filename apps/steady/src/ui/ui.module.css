@@ -80,13 +80,22 @@
 
 .canvas {
   display: block;
-  width: 100%;
-  max-width: 40rem;
+  /*
+   * Width and height follow the canvas attributes, which take the camera aspect ratio. Both limits keep
+   * that ratio, and the height cap keeps the prompt and Stop on screen with a portrait camera.
+   */
+  width: auto;
   height: auto;
-  aspect-ratio: 4 / 3;
+  max-width: min(100%, 40rem);
+  max-height: 55vh;
   border: 2px solid var(--muted);
   border-radius: var(--radius);
   background: var(--surface);
+}
+
+/* The camera view is mirrored, so the skeleton moves like a reflection. */
+.mirror {
+  transform: scaleX(-1);
 }
 
 .ready {

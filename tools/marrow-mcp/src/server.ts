@@ -25,8 +25,8 @@ export function createServer(root: string = findRepoRoot()): McpServer {
 
   server.tool(
     'replay_fixture',
-    'Replay a fixture or clip through the engine for a movement spec. Returns repCount, phase transitions, ROM samples, form warnings and hold ends.',
-    { movementPath: z.string(), fixturePath: z.string() },
+    'Replay a fixture or clip through the engine for a movement spec. Landmarks are smoothed as in the apps unless smoothing is false. Returns smoothing, repCount, phase transitions, ROM samples, form warnings and hold ends.',
+    { movementPath: z.string(), fixturePath: z.string(), smoothing: z.boolean().optional() },
     (args) => {
       const r = replayFixture(args, root);
       return reply(r, !r.ok);

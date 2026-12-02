@@ -288,6 +288,55 @@ describe('camera errors (R3.5)', () => {
   });
 });
 
+describe('lost-pose prompt while the source is starting (review finding P2 #8)', () => {
+  it('waits for start() to resolve before timing the lost pose, so a slow camera and model load is not "I cannot see you"', async () => {
+    const test = TEST_BY_ID['single-leg-stance-left'];
+    const frameFns = new Set<(f: Frame) => void>();
+    const source: PoseSource = {
+      // Opening the camera and loading the model takes 3 s.
+      start: () => new Promise((resolve) => setTimeout(resolve, 3000)),
+      stop: () => undefined,
+      onFrame: (fn) => (frameFns.add(fn), () => frameFns.delete(fn)),
+      onPoseLost: () => () => undefined,
+      onError: () => () => undefined,
+    };
+    const { c, prompts } = harness(test, source);
+    c.start();
+    await advance(5000);
+    await advance(2900);
+    expect(prompts).not.toContain(test.script.lost);
+    await advance(1900); // 4.8 s after the countdown: 1.8 s after start() resolved
+    expect(prompts).not.toContain(test.script.lost);
+    await advance(300);
+    expect(prompts).toContain(test.script.lost);
+    c.stop();
+  });
+
+  it('a first frame right after start() resolves gives no lost prompt', async () => {
+    const test = TEST_BY_ID['single-leg-stance-left'];
+    const [first] = framesUntil(test, 0);
+    const frameFns = new Set<(f: Frame) => void>();
+    const source: PoseSource = {
+      start: () =>
+        new Promise((resolve) =>
+          setTimeout(() => {
+            resolve();
+            frameFns.forEach((fn) => fn(first!));
+          }, 3000),
+        ),
+      stop: () => undefined,
+      onFrame: (fn) => (frameFns.add(fn), () => frameFns.delete(fn)),
+      onPoseLost: () => () => undefined,
+      onError: () => () => undefined,
+    };
+    const { c, prompts } = harness(test, source);
+    c.start();
+    await advance(5000 + 3000 + 1500);
+    expect(prompts).not.toContain(test.script.lost);
+    c.stop();
+  });
+});
+
 describe('lost-pose prompt without any frame', () => {
   it('prompts after two seconds when the source never delivers a frame', async () => {
     const test = TEST_BY_ID['chair-stand'] ?? TESTS[0]!;

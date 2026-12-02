@@ -18,6 +18,7 @@
       "id": "hips-sagging",
       "metric": "bodyLine",
       "min": 165,
+      "phases": ["down"],
       "debounceMs": 400,
       "message": "Lift your hips"
     },

@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest';
-import { FixtureError, parseFixture } from './schema';
+import { FixtureError, fixtureFrame, parseFixture } from './schema';
+import { replay } from '../sources/fixturePlayer';
 
 const lm = (): number[][] => Array.from({ length: 33 }, () => [0.5, 0.5, 0, 0.9]);
 
@@ -67,5 +68,23 @@ describe('parseFixture (R2b.5)', () => {
     expect(failure((f) => (f.extra = 1)).field).toBe('(root)');
     expect(failure((f) => (f.frames = [])).field).toBe('frames');
     expect(failure((f) => (f.fps = 0)).field).toBe('fps');
+  });
+});
+
+describe('fixture aspect (review finding: the fixture format cannot store aspect)', () => {
+  it('accepts an optional positive aspect and passes it to every frame', () => {
+    const fx = parseFixture({ ...valid(), aspect: 16 / 9 });
+    expect(fx.aspect).toBeCloseTo(16 / 9, 12);
+    expect(fixtureFrame(fx, 1, 100)).toMatchObject({ t: 133, aspect: 16 / 9 });
+    expect([...replay(fx)].map((f) => f.aspect)).toEqual([16 / 9, 16 / 9]);
+  });
+
+  it('leaves aspect off frames of a fixture without one', () => {
+    const fx = parseFixture(valid());
+    expect('aspect' in fixtureFrame(fx, 0)).toBe(false);
+  });
+
+  it('rejects a zero, negative or non-finite aspect', () => {
+    for (const aspect of [0, -1, Infinity]) expect(failure((fx) => (fx.aspect = aspect)).field).toBe('aspect');
   });
 });

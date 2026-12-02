@@ -282,6 +282,16 @@ describe('parseMovementSpec: rejection rules (R5)', () => {
     expect(parseMovementSpec(s).ok).toBe(true);
   });
 
+  it('accepts facing on an x offset and rejects it on a y offset', () => {
+    const s = base();
+    s.metrics.o = { kind: 'offset', points: ['leftKnee', 'leftAnkle'], axis: 'x', facing: ['leftFootIndex', 'leftHeel'] };
+    expect(parseMovementSpec(s).ok).toBe(true);
+    s.metrics.o.axis = 'y';
+    expectIssue(s, 'metrics.o.facing', 'axis "x"');
+    s.metrics.o = { kind: 'offset', points: ['leftKnee', 'leftAnkle'], axis: 'x', facing: ['leftHeel', 'leftHeel'] };
+    expectIssue(s, 'metrics.o.facing', 'two different');
+  });
+
   it('does not compare phases that use different metrics', () => {
     const s = base();
     s.phases = [

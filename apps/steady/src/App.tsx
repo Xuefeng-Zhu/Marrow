@@ -110,6 +110,7 @@ export function App({ speech: injected }: AppProps = {}) {
           voice={voiceProps}
           onStop={session.stop}
           onDone={session.done}
+          mirror={state.mode === 'camera'}
         />
       );
       break;

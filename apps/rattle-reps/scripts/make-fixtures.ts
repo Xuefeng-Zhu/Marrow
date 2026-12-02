@@ -8,7 +8,7 @@
  */
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
-import type { Fixture } from 'marrow-core';
+import type { Fixture, Landmark } from 'marrow-core';
 
 // MediaPipe Pose indices (kept local so the script runs under plain Node type stripping).
 const I = {
@@ -274,7 +274,7 @@ function pushUpFixture(): Fixture {
   );
 }
 
-// ---------------------------------------------------------------- lunge (side on, left foot forward, facing right)
+// ---------------------------------------------------------------- lunge (side on, left foot forward, facing +x in the raw image)
 
 const LUNGE_LEG = 0.22;
 const LUNGE_TORSO = 0.35;
@@ -296,6 +296,7 @@ function lungePose(knee: number, shin: number, lean: number): Landmarks {
   const backKnee = add(lerpPt(hip, backAnkle, 0.5), 0, 0.01);
   const elbow = add(shoulder, 0.02, 0.15);
   const wrist = add(shoulder, 0.03, 0.3);
+  // Feet point the way the person faces (+x): the lunge spec reads facing from the front foot.
   return build(
     mirrorDepth(
       {
@@ -306,12 +307,21 @@ function lungePose(knee: number, shin: number, lean: number): Landmarks {
         [I.leftHip]: hip,
         [I.leftKnee]: kneePt,
         [I.leftAnkle]: ankle,
+        [I.leftHeel]: add(ankle, -0.02, 0.02),
+        [I.leftFootIndex]: add(ankle, 0.06, 0.03),
         [I.rightKnee]: add(backKnee, 0, 0, 0.1),
         [I.rightAnkle]: add(backAnkle, 0, 0, 0.1),
+        [I.rightHeel]: add(backAnkle, -0.02, 0.02, 0.1),
+        [I.rightFootIndex]: add(backAnkle, 0.06, 0.03, 0.1),
       },
       0.1,
     ),
   );
+}
+
+/** The lunge rig as `Landmark` objects, for tests that need poses the demo clip does not contain. */
+export function lungeFrame(knee: number, shin: number, lean: number): Landmark[] {
+  return lungePose(knee, shin, lean).map(([x, y, z, visibility]) => ({ x, y, z, visibility }));
 }
 
 function lungeFixture(): Fixture {

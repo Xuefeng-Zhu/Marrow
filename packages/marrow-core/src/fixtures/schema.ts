@@ -10,6 +10,8 @@ const fixtureObject = z
     id: z.string().min(1),
     description: z.string(),
     fps: finite.positive(),
+    /** Width / height of the recorded video. Omitted means 1 (as for synthetic clips). */
+    aspect: finite.positive().optional(),
     landmarkCount: z.literal(33),
     frames: z
       .array(
@@ -90,11 +92,13 @@ export function parseFixture(json: unknown): Fixture {
   throw new FixtureError(field, frameIndex === undefined ? issue.message : `${issue.message} (frame ${frameIndex})`, frameIndex);
 }
 
-/** Convert one fixture frame to a `Frame`, adding `offsetMs` to its timestamp. */
+/** Convert one fixture frame to a `Frame`, adding `offsetMs` to its timestamp and carrying the clip `aspect`. */
 export function fixtureFrame(fixture: Fixture, index: number, offsetMs = 0): Frame {
   const f = fixture.frames[index]!;
-  return {
+  const frame: Frame = {
     t: f.t + offsetMs,
     landmarks: f.l.map(([x, y, z, visibility]) => ({ x, y, z, visibility })),
   };
+  if (fixture.aspect !== undefined) frame.aspect = fixture.aspect;
+  return frame;
 }

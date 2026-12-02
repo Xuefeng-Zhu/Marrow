@@ -364,9 +364,11 @@ export function createRunController(opts: ControllerOptions): RunController {
     // A run that never gets a frame still ends by the timer.
     lastWall = sched.now();
     armDeadline(rom || test.kind === 'count' ? test.limitMs : STANCE_WAIT_MS);
-    // A user who is out of frame from the start produces no frames, only pose-lost notices.
-    armLost();
     await p.start();
+    // A user who is out of frame from the start produces no frames, only pose-lost notices. The timer
+    // starts once the source is running: opening the camera and loading the model can take seconds,
+    // and that is not the user being out of view.
+    if (gen === generation && phase === 'running' && startT === null && lostHandle === undefined) armLost();
   }
 
   function tickCountdown(n: number, gen: number): void {

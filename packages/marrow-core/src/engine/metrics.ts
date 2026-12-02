@@ -1,5 +1,5 @@
 import { angleAt, bodyScale, distance } from '../geometry';
-import { LM } from '../landmarks';
+import { LM, type LandmarkName } from '../landmarks';
 import type { MovementSpec } from '../spec/schema';
 import type { Frame, Landmark } from '../types';
 
@@ -16,7 +16,9 @@ function visible(l: Landmark | undefined, minVisibility: number): l is Landmark 
  *
  * - `angle`: degrees, 3D unless the metric sets `plane: "xy"`.
  * - `distance`: 3D distance divided by `bodyScale(frame)`.
- * - `offset`: `points[0] - points[1]` along the axis, divided by `bodyScale(frame)`.
+ * - `offset`: `points[0] - points[1]` along the axis, divided by `bodyScale(frame)`. With
+ *   `facing: [front, back]` the value is multiplied by the sign of `front.x - back.x`, and is
+ *   `NaN` when either facing landmark is below `minVisibility` or they are level in x.
  *
  * Landmarks are first scaled to true proportions with `frame.aspect` (x and z times width / height).
  *
@@ -53,10 +55,20 @@ export function evaluateMetrics(
       value = distance(pts[0]!, pts[1]!) / torsoScale();
     } else {
       value = (pts[0]![metric.axis] - pts[1]![metric.axis]) / torsoScale();
+      if (metric.facing) value *= facingSign(frame, metric.facing, spec.minVisibility);
     }
     out[name] = Number.isFinite(value) ? value : NaN;
   }
   return out;
+}
+
+/** +1 or -1 by the sign of `front.x - back.x`, or NaN when unknown. */
+function facingSign(frame: Frame, [front, back]: readonly [LandmarkName, LandmarkName], minVisibility: number): number {
+  const f = frame.landmarks[LM[front]];
+  const b = frame.landmarks[LM[back]];
+  if (!visible(f, minVisibility) || !visible(b, minVisibility)) return NaN;
+  const dx = f.x - b.x;
+  return dx > 0 ? 1 : dx < 0 ? -1 : NaN;
 }
 
 /** Landmarks in units of the image height: x and z (fractions of the width) times width / height. */
