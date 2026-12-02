@@ -26,6 +26,11 @@ const offsetMetric = z
     kind: z.literal('offset'),
     points: z.tuple([landmarkName, landmarkName]),
     axis: z.enum(['x', 'y']),
+    /**
+     * `[front, back]`: multiply an x offset by the sign of `front.x - back.x`, so a positive value
+     * points the way the person faces whichever way they stand in the image.
+     */
+    facing: z.tuple([landmarkName, landmarkName]).optional(),
   })
   .strict();
 

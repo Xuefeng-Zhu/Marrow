@@ -10,7 +10,8 @@ export interface Engine {
   /**
    * Account for the passage of time without a frame (for example when the source loses the
    * pose). Ends an active hold with reason `lost-pose` once `t` is more than `holdGapMs` past
-   * the last valid frame. Ignored when `t` is not newer than the latest frame `t`.
+   * the last valid frame, and restarts every pending form-rule debounce. Ignored when `t` is not
+   * newer than the latest frame `t`.
    */
   advance(t: number): MarrowEvent[];
   /** Forget all state, as on a fresh engine. */
@@ -150,6 +151,23 @@ export function createEngine(spec: MovementSpec): Engine {
     });
   }
 
+  /**
+   * True when the current phase's metric is inside that phase's retention band. The engine keeps a
+   * phase across the gap to the next one, so a rule scoped to a phase applies only inside its band.
+   */
+  function inRetention(values: MetricValues): boolean {
+    if (current === null) return false;
+    const p = phases[current]!;
+    const v = values[p.metric]!;
+    const h = hyst[current]!;
+    return v >= p.min - h && v <= p.max + h;
+  }
+
+  /** Restart every pending form-rule violation run (latches are kept). */
+  function breakViolations(): void {
+    for (const rs of ruleStates) rs.violStart = null;
+  }
+
   function updateRules(values: MetricValues, t: number, events: MarrowEvent[]): void {
     const cur = current === null ? null : phases[current]!.id;
     rules.forEach((rule, i) => {
@@ -167,7 +185,7 @@ export function createEngine(spec: MovementSpec): Engine {
         return;
       }
       const violated = (rule.max !== undefined && v > rule.max) || (rule.min !== undefined && v < rule.min);
-      const applicable = rule.phases === undefined || (cur !== null && rule.phases.includes(cur));
+      const applicable = rule.phases === undefined || (cur !== null && rule.phases.includes(cur) && inRetention(values));
       if (!violated || !applicable) {
         rs.violStart = null;
         return;
@@ -201,7 +219,15 @@ export function createEngine(spec: MovementSpec): Engine {
       if (k === current) continue;
       const q = phases[k]!;
       const v = values[q.metric]!;
-      if (v >= q.min + hyst[k]! && v <= q.max - hyst[k]!) {
+      // On the current metric, only the edge facing the current phase is shrunk, so a fast
+      // movement that jumps past the far edge minus h still enters. Otherwise both edges are.
+      let lo = q.min + hyst[k]!;
+      let hi = q.max - hyst[k]!;
+      if (q.metric === cur.metric) {
+        if (cv > cur.max) hi = q.max;
+        else lo = q.min;
+      }
+      if (v >= lo && v <= hi) {
         enter(k, t, events);
         return;
       }
@@ -213,6 +239,8 @@ export function createEngine(spec: MovementSpec): Engine {
       const events: MarrowEvent[] = [];
       const t = frame.t;
       gapCheck(t, events);
+      // No frame for longer than holdGapMs: the violation run is not continuous.
+      if (t - lastT > spec.holdGapMs) breakViolations();
       if (t > lastT) lastT = t;
       const values = evaluateMetrics(spec, frame);
       holds.forEach((_, i) => {
@@ -220,7 +248,7 @@ export function createEngine(spec: MovementSpec): Engine {
         if (m !== undefined && !Number.isNaN(values[m]!)) holdValidT[i] = t;
       });
       if (Object.values(values).every((v) => Number.isNaN(v))) {
-        for (const rs of ruleStates) rs.violStart = null;
+        breakViolations();
         return events;
       }
       romDefs.forEach((def, i) => {
@@ -239,6 +267,8 @@ export function createEngine(spec: MovementSpec): Engine {
       const events: MarrowEvent[] = [];
       if (t <= lastT) return events;
       gapCheck(t, events);
+      // No pose at t: like an invalid frame, this breaks every violation run.
+      breakViolations();
       return events;
     },
     reset() {

@@ -179,10 +179,11 @@ const chair: TestDef = {
   setup: [
     ...COMMON_SETUP,
     'Use a sturdy chair with a straight back and no wheels, placed against a wall.',
-    'Sit side-on to the camera with your arms crossed over your chest and your feet flat on the floor.',
+    'Sit side-on with your left side toward the camera, so it can see your left hip, knee and ankle.',
+    'Cross your arms over your chest and keep your feet flat on the floor.',
   ],
   script: {
-    intro: 'Sit near the front of the chair with your arms crossed over your chest.',
+    intro: 'Sit near the front of the chair with your left side toward the camera and your arms crossed over your chest.',
     go: 'Go. Stand up fully, then sit back down. Keep going.',
     rep: '',
     hold: '',

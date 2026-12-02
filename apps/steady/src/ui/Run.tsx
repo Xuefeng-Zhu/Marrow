@@ -1,8 +1,8 @@
 import type { Frame } from 'marrow-core';
-import { useEffect, useRef, type MutableRefObject } from 'react';
+import { useEffect, useRef, useState, type MutableRefObject } from 'react';
 import type { RunSnapshot } from '../session/controller';
 import type { TestDef } from '../tests';
-import { paintFrame } from './PosePreview';
+import { CANVAS_WIDTH, canvasHeight, paintFrame, rememberCameraAspect, rememberedCameraAspect } from './PosePreview';
 import { useHeadingFocus } from './useHeadingFocus';
 import { VoiceToggle } from './VoiceToggle';
 import styles from './ui.module.css';
@@ -15,6 +15,8 @@ interface Props {
   voice: { available: boolean; on: boolean; set: (on: boolean) => void };
   onStop: () => void;
   onDone: () => void;
+  /** Mirror the overlay, as the camera view is mirrored. Off for demo clips. */
+  mirror?: boolean;
 }
 
 function liveText(test: TestDef, s: RunSnapshot | null): string {
@@ -30,14 +32,20 @@ function timeText(test: TestDef, s: RunSnapshot | null): string {
   return `${Math.floor(s.elapsedMs / 1000)} seconds`;
 }
 
-export function Run({ test, snapshot, prompt, frameRef, voice, onStop, onDone }: Props) {
+export function Run({ test, snapshot, prompt, frameRef, voice, onStop, onDone, mirror = false }: Props) {
   const heading = useHeadingFocus();
   const canvas = useRef<HTMLCanvasElement>(null);
+  // Camera runs start at the setup preview's shape, so the canvas does not jump on the first frame.
+  const fallback = mirror ? rememberedCameraAspect() : undefined;
+  const [aspect, setAspect] = useState<number | undefined>(frameRef.current?.aspect ?? fallback);
 
   // Each snapshot arrives with a processed frame, so redraw the overlay then.
   useEffect(() => {
+    const a = frameRef.current?.aspect;
+    if (mirror) rememberCameraAspect(a);
+    setAspect(a ?? (mirror ? rememberedCameraAspect() : undefined));
     paintFrame(canvas.current, frameRef.current, test.spec.minVisibility);
-  }, [snapshot, frameRef, test]);
+  }, [snapshot, frameRef, test, aspect, mirror]);
 
   return (
     <>
@@ -46,9 +54,9 @@ export function Run({ test, snapshot, prompt, frameRef, voice, onStop, onDone }:
       </h1>
       <canvas
         ref={canvas}
-        className={styles.canvas}
-        width={640}
-        height={480}
+        className={mirror ? `${styles.canvas} ${styles.mirror}` : styles.canvas}
+        width={CANVAS_WIDTH}
+        height={canvasHeight(aspect)}
         role="img"
         aria-label="Skeleton drawn over your pose"
       >

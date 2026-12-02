@@ -35,10 +35,16 @@ describe('depthRuleFor', () => {
 });
 
 describe('withDepthWarnings', () => {
-  it('warns for consecutive shallow reps alternating 105 and 170 degrees (core warned once)', () => {
+  it('warns for consecutive shallow reps alternating 105 and 170 degrees, at each rep (the core warning is replaced)', () => {
     const events = [coreWarn(1500), rep(2000, 1), rom(2000, 105), rep(4000, 2), rom(4000, 105)];
     const out = withDepthWarnings(events, 'squat');
-    expect(shallowWarnings(out).map((e) => e.t)).toEqual([1500, 4000]);
+    expect(shallowWarnings(out).map((e) => e.t)).toEqual([2000, 4000]);
+  });
+
+  it('drops a core shallow-depth warning in a deep rep (review finding: rules fire between phases)', () => {
+    // The core rule fires whenever the angle stays above the bound in the bottom band, e.g. a slow stand-up.
+    const events = [rep(2000, 1), coreWarn(3500), rep(4000, 2), rom(4000, 75)];
+    expect(shallowWarnings(withDepthWarnings(events, 'squat'))).toEqual([]);
   });
 
   it('warns a shallow rep that follows a clean one', () => {
@@ -50,9 +56,11 @@ describe('withDepthWarnings', () => {
     expect(out.indexOf(shallowWarnings(out)[0]!)).toBe(out.indexOf(events[3]!) + 1);
   });
 
-  it('adds no duplicate when the core already warned in the window', () => {
+  it('gives one warning, at the rep, when the core also warned in the window', () => {
     const events = [rep(2000, 1), coreWarn(2500), rep(3000, 2), rom(3000, 120)];
-    expect(withDepthWarnings(events, 'squat')).toEqual(events);
+    expect(shallowWarnings(withDepthWarnings(events, 'squat'))).toEqual([
+      { type: 'form:warning', t: 3000, ruleId: 'shallow-depth', message: 'Sink a little deeper', value: 120 },
+    ]);
   });
 
   it('ignores depth at the bound, other metrics and other workouts', () => {
@@ -100,8 +108,9 @@ function kneeFrame(t: number, angle: number): Frame {
 }
 
 describe('latched shallow-depth warning through the real core (R1.14, review finding: latched warnings)', () => {
-  // The core latches `shallow-depth` until the knee angle is back under bound - hysteresis, which standing never is.
-  // So consecutive shallow reps warn once in the core, and the app has to add the missing ones.
+  // The core latches `shallow-depth` until the knee angle is back under bound - hysteresis, which standing never is,
+  // and it can fire on a deep rep during a slow stand-up. So the app replaces the core's warnings with one per
+  // shallow rep, judged by the rep minimum.
   it('property: any mix of shallow and deep squats gets exactly one warning per shallow rep window, and only those reps are not clean', () => {
     fc.assert(
       fc.property(

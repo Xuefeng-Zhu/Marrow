@@ -1,4 +1,5 @@
 import { describe, expect, it } from 'vitest';
+import { createEngine, LandmarkSmoother, parseFixture, parseMovementSpec, replay } from 'marrow-core';
 import { findRepoRoot } from '../repo';
 import { listMovements } from './listMovements';
 import { toPointer } from './pointer';
@@ -96,6 +97,32 @@ describe('replay_fixture', () => {
       root,
     );
     expect(pl.ok && pl.holds.length).toBeGreaterThan(0);
+  });
+
+  it('smooths landmarks by default, as the apps do, and can turn smoothing off (review finding: replay without smoothing)', () => {
+    const movementPath = 'apps/rattle-reps/src/movements/squat.json';
+    const fixturePath = 'apps/rattle-reps/src/fixtures/squat.json';
+    const spec = parseMovementSpec(JSON.parse(readFileSync(join(root, movementPath), 'utf8')));
+    if (!spec.ok) throw new Error('invalid spec');
+    const fixture = parseFixture(JSON.parse(readFileSync(join(root, fixturePath), 'utf8')));
+    const phases = (smooth: boolean) => {
+      const engine = createEngine(spec.spec);
+      const smoother = new LandmarkSmoother();
+      return [...replay(fixture)]
+        .flatMap((f) => engine.push(smooth ? smoother.smooth(f) : f))
+        .filter((e) => e.type === 'phase')
+        .map((e) => e.t);
+    };
+    // The two differ for this clip, so the comparison below tells them apart.
+    expect(phases(true)).not.toEqual(phases(false));
+
+    const smoothed = replayFixture({ movementPath, fixturePath }, root);
+    const raw = replayFixture({ movementPath, fixturePath, smoothing: false }, root);
+    if (!smoothed.ok || !raw.ok) throw new Error('replay failed');
+    expect(smoothed.smoothing).toBe(true);
+    expect(raw.smoothing).toBe(false);
+    expect(smoothed.phases.map((p) => p.t)).toEqual(phases(true));
+    expect(raw.phases.map((p) => p.t)).toEqual(phases(false));
   });
 
   it('returns validation errors with pointers instead of throwing', () => {

@@ -24,55 +24,40 @@ export function depthRuleFor(workoutId: string): DepthRule | null {
 }
 
 export interface DepthChecker {
-  /** The event itself, followed by a synthesized `shallow-depth` warning when one is due. */
+  /** The event itself (core `shallow-depth` warnings are dropped), followed by a `shallow-depth` warning when one is due. */
   push(event: MarrowEvent): MarrowEvent[];
 }
 
 /**
- * Incremental form of `withDepthWarnings`, for live sessions. At each `rom:sample` of the depth
- * metric whose `min` is above the bound, a `shallow-depth` warning is added unless the core already
- * warned inside the rep window `(previous rep t, this rep t]`.
+ * Incremental form of `withDepthWarnings`, for live sessions. Depth is judged by the rep minimum only:
+ * at each `rom:sample` of the depth metric sampled on `rep` whose `min` is above the bound, one
+ * `shallow-depth` warning is added. The core's own `shallow-depth` warnings are dropped, because the
+ * core rule fires whenever the angle stays above the bound inside the bottom band (for example during a
+ * slow stand-up from a deep rep) and latches across consecutive shallow reps.
  */
 export function createDepthChecker(workoutId: string): DepthChecker {
   const rule = depthRuleFor(workoutId);
-  let lastRepT = Number.NEGATIVE_INFINITY;
-  let prevRepT = Number.NEGATIVE_INFINITY;
-  let warningTs: number[] = [];
 
   return {
     push(event) {
       if (!rule) return [event];
-      if (event.type === 'rep') {
-        prevRepT = lastRepT;
-        lastRepT = event.t;
-        warningTs = warningTs.filter((t) => t > prevRepT);
-      } else if (event.type === 'form:warning' && event.ruleId === SHALLOW_RULE_ID) {
-        warningTs.push(event.t);
-      } else if (
-        event.type === 'rom:sample' &&
-        event.metric === rule.metric &&
-        event.trigger === 'rep' &&
-        event.min > rule.bound
-      ) {
-        const warned = warningTs.some((t) => t > prevRepT && t <= event.t);
-        if (!warned) {
-          warningTs.push(event.t);
-          const synthetic: MarrowEvent = {
-            type: 'form:warning',
-            t: event.t,
-            ruleId: SHALLOW_RULE_ID,
-            message: rule.message,
-            value: event.min,
-          };
-          return [event, synthetic];
-        }
+      if (event.type === 'form:warning' && event.ruleId === SHALLOW_RULE_ID) return [];
+      if (event.type === 'rom:sample' && event.metric === rule.metric && event.trigger === 'rep' && event.min > rule.bound) {
+        const synthetic: MarrowEvent = {
+          type: 'form:warning',
+          t: event.t,
+          ruleId: SHALLOW_RULE_ID,
+          message: rule.message,
+          value: event.min,
+        };
+        return [event, synthetic];
       }
       return [event];
     },
   };
 }
 
-/** Add one `shallow-depth` warning per shallow rep window that the core did not warn in. */
+/** Replace the core's `shallow-depth` warnings with one per shallow rep (see `createDepthChecker`). */
 export function withDepthWarnings(events: readonly MarrowEvent[], workoutId: string): MarrowEvent[] {
   const checker = createDepthChecker(workoutId);
   return events.flatMap((e) => checker.push(e));

@@ -16,7 +16,7 @@ node tools/marrow-mcp/dist/index.js
 | Tool | Arguments | Result |
 | --- | --- | --- |
 | `validate_movement` | `path` (file) or `json` (object or string), exactly one | `{valid, errors:[{pointer, path, message}]}`. `pointer` is an RFC 6901 JSON pointer (`/phases/1/min`), `path` is `phases[1].min`. |
-| `replay_fixture` | `movementPath`, `fixturePath` | `{ok, repCount, phases:[{t,from,to}], rom:[{metric,min,max,trigger,t}], warnings:[{t,ruleId,message,value}], holds:[{holdId,durationMs,reason,t}]}` or `{ok:false, errors}` |
+| `replay_fixture` | `movementPath`, `fixturePath`, `smoothing` (optional, default `true`) | `{ok, smoothing, repCount, phases:[{t,from,to}], rom:[{metric,min,max,trigger,t}], warnings:[{t,ruleId,message,value}], holds:[{holdId,durationMs,reason,t}]}` or `{ok:false, errors}`. Landmarks go through the core's default One-Euro smoother, as in the apps' pipeline; pass `smoothing: false` for the raw engine. |
 | `list_movements` | `app` (optional: `rattle-reps` or `steady`) | `{ok, movements:[{app,file,id,name,joints,phaseCount}]}`. Invalid specs carry `errors`. An unknown app returns the valid apps. |
 
 File paths resolve against the repo root and must stay inside it.

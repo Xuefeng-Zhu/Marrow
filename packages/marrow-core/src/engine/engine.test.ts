@@ -2,6 +2,7 @@ import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import { LM } from '../landmarks';
 import { parseMovementSpec } from '../spec/parse';
+import { entryIntervals, type Interval } from '../spec/validate';
 import type { MovementSpec } from '../spec/schema';
 import { arbSpecJson } from '../testing/arbitraries';
 import {
@@ -353,14 +354,55 @@ describe('engine properties', () => {
     );
   });
 
-  it('P14: the worked example bound is 7 (extended: 30 / 2 - 8)', () => {
+  it('P14: the worked example witnesses use the near-side entry bands (bent [30, 62], extended [158, 180])', () => {
     const spec = elbowSpec();
-    const w = witness(spec, 1, 0)!; // bent entered from extended
-    const x = witness(spec, 0, 1)!; // extended entered from bent
-    expect(w.value).toBeCloseTo(50, 9);
-    expect(w.halfWidth).toBeCloseTo(12, 9);
-    expect(x.value).toBeCloseTo(165, 9);
-    expect(x.halfWidth).toBeCloseTo(7, 9);
+    const w = witness(spec, 1, 0)!; // bent entered from extended, moving down
+    const x = witness(spec, 0, 1)!; // extended entered from bent, moving up
+    expect(w.value).toBeCloseTo(46, 9);
+    expect(w.halfWidth).toBeCloseTo(16, 9);
+    expect(x.value).toBeCloseTo(169, 9);
+    expect(x.halfWidth).toBeCloseTo(11, 9);
+  });
+
+  it('P26 (near-side entry, review finding: fast movement skips a narrow entry band): a sample between max - h and max of the next phase up enters it, and the same for min to min + h going down', () => {
+    fc.assert(
+      fc.property(arbSpec, fc.nat(), fc.double({ min: 0.01, max: 0.99, noNaN: true }), (spec, pick, frac) => {
+        const h = spec.hysteresis;
+        fc.pre(h > 0);
+        const sorted = [...spec.phases].sort((a, b) => a.min - b.min);
+        const i = pick % (sorted.length - 1);
+        const lower = sorted[i]!;
+        const upper = sorted[i + 1]!;
+        const mid = (p: { min: number; max: number }) => (p.min + p.max) / 2;
+
+        const up = createEngine(spec);
+        up.push(angleFrame(0, mid(lower)));
+        expect(up.phase).toBe(lower.id);
+        up.push(angleFrame(50, upper.max - frac * h));
+        expect(up.phase).toBe(upper.id);
+
+        const down = createEngine(spec);
+        down.push(angleFrame(0, mid(upper)));
+        expect(down.phase).toBe(upper.id);
+        down.push(angleFrame(50, lower.min + frac * h));
+        expect(down.phase).toBe(lower.id);
+      }),
+      RUNS,
+    );
+  });
+
+  it('P26: a fast sweep 120, 140, 160, 175, 178 crosses into [155, 180] with hysteresis 8', () => {
+    const spec = elbowSpec({
+      minRepMs: 0,
+      phases: [
+        { id: 'low', metric: 'm0', min: 60, max: 120 },
+        { id: 'high', metric: 'm0', min: 155, max: 180 },
+      ],
+    });
+    const engine = createEngine(spec);
+    const ev = [120, 140, 160, 175, 178, 150, 120, 90].flatMap((v, i) => engine.push(angleFrame(i * 67, v)));
+    expect(ofType(ev, 'phase').map((e) => e.to)).toEqual(['low', 'high', 'low']);
+    expect(ofType(ev, 'rep')).toHaveLength(1);
   });
 
   it('P24 (reachability, acceptance): clean cycles through the witnesses give N reps for every accepted spec', () => {
@@ -776,25 +818,54 @@ describe('form warnings (R6d)', () => {
     expect(engine.push(offsetFrame(600, 0.4)).filter((e) => e.type === 'form:warning')).toHaveLength(1);
   });
 
-  it('P19b (form debounce across invalid frames): a warning needs an unbroken run of valid violating frames', () => {
-    type Kind = 'viol' | 'ok' | 'ruleNaN' | 'allNaN';
+  it('restarts the debounce after a pose-loss gap shorter than holdGapMs (review finding: debounce across pose loss)', () => {
+    // The Steady single-leg stance case: holdGapMs 1000, debounce 300, sway past the limit before and after.
+    const engine = createEngine(formSpec({ max: 0.25 }));
+    const ev: MarrowEvent[] = [];
+    ev.push(...engine.push(offsetFrame(1000, 0.4)));
+    for (const t of [1100, 1400, 1700]) ev.push(...engine.advance(t));
+    ev.push(...engine.push(offsetFrame(1800, 0.4)));
+    expect(ev.some((e) => e.type === 'form:warning')).toBe(false);
+    expect(engine.push(offsetFrame(2100, 0.4)).filter((e) => e.type === 'form:warning')).toHaveLength(1);
+  });
+
+  it('restarts the debounce when frames resume after more than holdGapMs without any frame or advance', () => {
+    const engine = createEngine(formSpec({ max: 0.25 }));
+    const ev = [0, 100, 2000].flatMap((t) => engine.push(offsetFrame(t, 0.4)));
+    expect(ev.some((e) => e.type === 'form:warning')).toBe(false);
+  });
+
+  it('P19b (form debounce across invalid frames and pose loss): a warning needs an unbroken run of valid violating frames', () => {
+    type Kind = 'viol' | 'ok' | 'ruleNaN' | 'allNaN' | 'lost' | 'gap';
     fc.assert(
       fc.property(
-        fc.array(fc.tuple(fc.constantFrom<Kind>('viol', 'viol', 'viol', 'ok', 'ruleNaN', 'allNaN'), fc.integer({ min: 1, max: 250 })), {
-          maxLength: 60,
-        }),
+        fc.array(
+          fc.tuple(fc.constantFrom<Kind>('viol', 'viol', 'viol', 'ok', 'ruleNaN', 'allNaN', 'lost', 'gap'), fc.integer({ min: 1, max: 250 })),
+          { maxLength: 60 },
+        ),
         (steps) => {
           const spec = formSpec({ max: 0.25 });
           const debounce = spec.formRules![0]!.debounceMs;
           const engine = createEngine(spec);
           let t = 0;
-          // Model: the run restarts on any frame that is not a valid violation; a compliant frame clears the latch.
+          let lastFrameT = -Infinity;
+          // Model: the run restarts on any frame that is not a valid violation, on any pose-lost notice
+          // (advance), and when a frame follows the previous one by more than holdGapMs. A compliant
+          // frame clears the latch.
           let runStart: number | null = null;
           let latched = false;
           const expected: number[] = [];
           const actual: number[] = [];
-          for (const [kind, dt] of steps) {
-            t += dt;
+          for (const [k, dt] of steps) {
+            t += k === 'gap' ? spec.holdGapMs + dt : dt;
+            if (k === 'lost') {
+              for (const e of engine.advance(t)) if (e.type === 'form:warning') actual.push(e.t);
+              runStart = null;
+              continue;
+            }
+            const kind = k === 'gap' ? 'viol' : k;
+            if (t - lastFrameT > spec.holdGapMs) runStart = null;
+            lastFrameT = t;
             const f = kind === 'viol' ? offsetFrame(t, 0.4) : kind === 'ok' ? offsetFrame(t, 0) : kind === 'ruleNaN' ? ruleNaN(t) : allNaN(t);
             for (const e of engine.push(f)) if (e.type === 'form:warning') actual.push(e.t);
             if (kind === 'viol') {
@@ -813,6 +884,70 @@ describe('form warnings (R6d)', () => {
           expect(actual).toEqual(expected);
         },
       ),
+      RUNS,
+    );
+  });
+
+  /** Frame with elbow angle `angle` and a right-wrist offset (wrist - shoulder, x) of `d` torso units; d does not touch m0. */
+  function scopedFrame(t: number, angle: number, d: number): Frame {
+    const f = angleFrame(t, angle);
+    const shoulder = f.landmarks[LM.rightShoulder]!;
+    f.landmarks[LM.rightWrist] = { x: shoulder.x + d * 0.4, y: 0.4, z: 0, visibility: 1 };
+    return f;
+  }
+  function scopedSpec(): MovementSpec {
+    return elbowSpec({
+      minRepMs: 0,
+      metrics: {
+        m0: { kind: 'angle', points: ['leftShoulder', 'leftElbow', 'leftWrist'] },
+        r: { kind: 'offset', points: ['rightWrist', 'rightShoulder'], axis: 'x' },
+      },
+      formRules: [{ id: 'r', metric: 'r', max: 0.25, phases: ['bent'], debounceMs: 300, message: 'msg' }],
+    });
+  }
+
+  it('ignores a phase-scoped rule while the phase is kept but its metric has left the retention band (review finding: rules fire between phases)', () => {
+    const engine = createEngine(scopedSpec());
+    const ev: MarrowEvent[] = [];
+    ev.push(...engine.push(scopedFrame(0, 50, 0))); // bent; retention band [22, 78]
+    for (let t = 100; t <= 1500; t += 100) ev.push(...engine.push(scopedFrame(t, 110, 1)));
+    expect(engine.phase).toBe('bent');
+    expect(ev.some((e) => e.type === 'form:warning')).toBe(false);
+  });
+
+  it('P25 (phase-scoped rules): a rule with phases only counts frames where the phase is current and its metric is inside the phase retention band', () => {
+    const arbAngle = fc.oneof(fc.integer({ min: 0, max: 180 }), fc.constant(50), fc.integer({ min: 79, max: 141 }));
+    fc.assert(
+      fc.property(fc.array(fc.tuple(arbAngle, fc.integer({ min: 10, max: 150 })), { minLength: 1, maxLength: 80 }), (steps) => {
+        const spec = scopedSpec();
+        const bent = spec.phases[1]!;
+        const h = spec.hysteresis;
+        const engine = createEngine(spec);
+        let t = 0;
+        let runStart: number | null = null;
+        let latched = false;
+        const expected: number[] = [];
+        const actual: number[] = [];
+        for (const [angle, dt] of steps) {
+          t += dt;
+          for (const e of engine.push(scopedFrame(t, angle, 1))) if (e.type === 'form:warning') actual.push(e.t);
+          // The metric is always violated, so the latch never clears.
+          const applicable = engine.phase === 'bent' && angle >= bent.min - h + 1e-6 && angle <= bent.max + h - 1e-6;
+          const edge = engine.phase === 'bent' && (Math.abs(angle - (bent.min - h)) < 1e-6 || Math.abs(angle - (bent.max + h)) < 1e-6);
+          fc.pre(!edge);
+          if (latched) continue;
+          if (!applicable) {
+            runStart = null;
+            continue;
+          }
+          runStart ??= t;
+          if (t - runStart >= 300) {
+            expected.push(t);
+            latched = true;
+          }
+        }
+        expect(actual).toEqual(expected);
+      }),
       RUNS,
     );
   });
@@ -887,5 +1022,259 @@ describe('rom sampling (R6e)', () => {
     const second = frames.flatMap((f) => engine.push(f));
     expect(second).toEqual(first);
     expect(first.some((e) => e.type === 'hold:start')).toBe(true);
+  });
+});
+
+// ---------------------------------------------------------------------------------------------
+// Property sweep additions (marrow-core spec, R5.8 / R6a.3 / R6d.6). These widen the generators
+// beyond the disjoint specs of arbSpecJson, so the shadowing paths of entryIntervals are exercised.
+// ---------------------------------------------------------------------------------------------
+
+/** Offset metric on the y axis whose value is exactly `wrist.y - nose.y` (torso length is exactly 1). */
+const EXACT_METRIC: MovementSpec['metrics'][string] = { kind: 'offset', points: ['leftWrist', 'nose'], axis: 'y' };
+
+/** A frame whose EXACT_METRIC value is exactly `v` (no float error), so band edges are tested exactly. */
+function exactFrame(t: number, v: number): Frame {
+  const landmarks = Array.from({ length: 33 }, () => ({ x: 0.5, y: 0.5, z: 0, visibility: 1 }));
+  landmarks[LM.nose] = { x: 0.5, y: 0, z: 0, visibility: 1 };
+  landmarks[LM.leftShoulder] = { x: 0.4, y: 0, z: 0, visibility: 1 };
+  landmarks[LM.rightShoulder] = { x: 0.6, y: 0, z: 0, visibility: 1 };
+  landmarks[LM.leftHip] = { x: 0.4, y: 1, z: 0, visibility: 1 };
+  landmarks[LM.rightHip] = { x: 0.6, y: 1, z: 0, visibility: 1 };
+  landmarks[LM.leftWrist] = { x: 0.5, y: v, z: 0, visibility: 1 };
+  return { t, landmarks };
+}
+
+type Band = { min: number; max: number };
+
+/** Unvalidated single-metric spec (engine and entryIntervals do not need validation). */
+function exactSpec(bands: Band[], h: number): MovementSpec {
+  return {
+    version: 1,
+    id: 'exact',
+    name: 'Exact',
+    minVisibility: 0.5,
+    hysteresis: 5,
+    normHysteresis: h,
+    minRepMs: 0,
+    holdGapMs: 500,
+    metrics: { m: EXACT_METRIC },
+    phases: bands.map((b, i) => ({ id: `q${i}`, metric: 'm', ...b })),
+  };
+}
+
+const quarter = (lo: number, hi: number) => fc.integer({ min: lo * 4, max: hi * 4 }).map((k) => k / 4);
+const arbBand: fc.Arbitrary<Band> = fc
+  .tuple(quarter(-2, 2), quarter(0, 2))
+  .map(([min, w]) => ({ min, max: min + w }));
+
+function inInterval(i: Interval, v: number): boolean {
+  return (i.loOpen ? v > i.lo : v >= i.lo) && (i.hiOpen ? v < i.hi : v <= i.hi);
+}
+
+describe('property sweep: entryIntervals agrees with step()', () => {
+  // Property 26 / Property 24 (R5.8, R6a.3): for every phase i the engine is in and every value v,
+  // step() moves to phase j exactly when v is in entryIntervals(spec, j, i), and at most one j qualifies.
+  it('P24/P26 (entry model): step() enters j from i iff the value is in entryIntervals(spec, j, i), for overlapping specs', () => {
+    const arb = fc
+      .record({
+        bands: fc.array(arbBand, { minLength: 2, maxLength: 4 }),
+        h: quarter(0, 1),
+      })
+      .chain(({ bands, h }) => {
+        const edges = bands.flatMap((b) => [b.min, b.max, b.min - h, b.max + h, b.min + h, b.max - h]);
+        const arbV = fc.oneof(
+          quarter(-4, 5),
+          fc.constantFrom(...edges),
+          fc.tuple(fc.constantFrom(...edges), fc.constantFrom(-1e-9, 1e-9)).map(([e, d]) => e + d),
+        );
+        return fc.record({
+          bands: fc.constant(bands),
+          h: fc.constant(h),
+          values: fc.array(arbV, { minLength: 1, maxLength: 60 }),
+        });
+      });
+    fc.assert(
+      fc.property(arb, ({ bands, h, values }) => {
+        const spec = exactSpec(bands, h);
+        const engine = createEngine(spec);
+        const idx = (id: string | null) => (id === null ? null : spec.phases.findIndex((p) => p.id === id));
+        values.forEach((v, n) => {
+          const before = idx(engine.phase);
+          let predicted: number | null;
+          if (before === null) {
+            const k = spec.phases.findIndex((p) => v >= p.min && v <= p.max);
+            predicted = k === -1 ? null : k;
+          } else {
+            const p = spec.phases[before]!;
+            if (v >= p.min - h && v <= p.max + h) predicted = before;
+            else {
+              const hits = spec.phases
+                .map((_, j) => j)
+                .filter((j) => j !== before && entryIntervals(spec, j, before).some((i) => inInterval(i, v)));
+              expect(hits.length).toBeLessThanOrEqual(1);
+              predicted = hits[0] ?? before;
+            }
+          }
+          engine.push(exactFrame(n * 33, v));
+          expect(idx(engine.phase)).toBe(predicted);
+        });
+      }),
+      { numRuns: 500 },
+    );
+  });
+});
+
+/** Overlapping single-angle-metric specs, integer bounds, accepted by the schema. */
+const arbOverlapSpec: fc.Arbitrary<MovementSpec> = fc
+  .record({
+    bands: fc.array(
+      fc.tuple(fc.integer({ min: 0, max: 170 }), fc.integer({ min: 10, max: 120 })).map(([min, w]) => ({ min, max: Math.min(180, min + w) })),
+      { minLength: 2, maxLength: 4 },
+    ),
+    h: fc.integer({ min: 0, max: 5 }),
+    minRepMs: fc.integer({ min: 0, max: 300 }),
+  })
+  .map(({ bands, h, minRepMs }) =>
+    parseMovementSpec({
+      version: 1,
+      id: 'overlap',
+      name: 'Overlap',
+      hysteresis: h,
+      minRepMs,
+      metrics: { m0: { kind: 'angle', points: ['leftShoulder', 'leftElbow', 'leftWrist'] } },
+      phases: bands.map((b, i) => ({ id: `p${i}`, metric: 'm0', ...b })),
+    }),
+  )
+  .filter((r): r is { ok: true; spec: MovementSpec } => r.ok)
+  .map((r) => r.spec);
+
+describe('property sweep: overlapping accepted specs', () => {
+  // Property 24 (R5.8): every accepted spec, including overlapping and shadowed ones, is cycled by its witnesses.
+  it('P24 (reachability, acceptance, overlapping specs): N witness cycles give N reps', () => {
+    fc.assert(
+      fc.property(arbOverlapSpec, fc.integer({ min: 1, max: 3 }), arbDts, (spec, cycles, dts) => {
+        const frames = cleanCycleFrames(spec, { cycles, dts, noise: [], noiseScale: 0 });
+        expect(ofType(run(spec, frames), 'rep')).toHaveLength(cycles);
+      }),
+      RUNS,
+    );
+  });
+
+  // Property 14 (R6b.1, R10): witness cycles with noise below min(h, m) still give N reps on overlapping specs.
+  it('P14 (full cycles, overlapping specs): N noisy witness cycles give N reps', () => {
+    fc.assert(
+      fc.property(arbOverlapSpec, fc.integer({ min: 1, max: 3 }), arbDts, arbNoise, (spec, cycles, dts, noise) => {
+        const frames = cleanCycleFrames(spec, { cycles, dts, noise });
+        expect(ofType(run(spec, frames), 'rep')).toHaveLength(cycles);
+      }),
+      RUNS,
+    );
+  });
+
+  // Property 13 (R6a.2): once in phase Q (entered by a transition, not only by first selection), noise below
+  // h around a base at least h inside Q never changes phase, also with near-side entry bands of overlapping phases.
+  it('P13 (sub-hysteresis noise, entered by transition, overlapping specs): no phase event after entering Q', () => {
+    fc.assert(
+      fc.property(
+        arbOverlapSpec,
+        fc.integer({ min: 0, max: 180 }),
+        fc.nat(),
+        fc.double({ min: 0, max: 1, noNaN: true }),
+        fc.array(fc.double({ min: -1, max: 1, noNaN: true }), { minLength: 1, maxLength: 60 }),
+        (spec, start, which, frac, noise) => {
+          const h = spec.hysteresis;
+          const qi = which % spec.phases.length;
+          const q = spec.phases[qi]!;
+          const engine = createEngine(spec);
+          engine.push(angleFrame(0, start));
+          const cur = engine.phase === null ? -1 : spec.phases.findIndex((p) => p.id === engine.phase);
+          fc.pre(cur !== -1);
+          if (cur !== qi) {
+            const w = witness(spec, qi, cur)!;
+            fc.pre(w.halfWidth > 1e-6);
+            engine.push(angleFrame(10, w.value));
+          }
+          expect(engine.phase).toBe(q.id);
+          const eps = 1e-6;
+          const base = q.min + h + eps + frac * (q.max - q.min - 2 * h - 2 * eps);
+          const ev = noise.flatMap((u, i) => engine.push(angleFrame(20 + i * 33, base + 0.99 * h * u)));
+          expect(ofType(ev, 'phase')).toHaveLength(0);
+          expect(ofType(ev, 'rep')).toHaveLength(0);
+        },
+      ),
+      RUNS,
+    );
+  });
+});
+
+describe('property sweep: near-side entry on normalised metrics', () => {
+  // Property 26 (R6a.3): exact far-edge samples, any h up to half the width, gaps from 0, normHysteresis.
+  it('P26 (near-side entry, exact offset metric): a single far-edge sample enters the adjacent phase', () => {
+    fc.assert(
+      fc.property(
+        quarter(-2, 0),
+        quarter(0.5, 2),
+        quarter(0, 1),
+        quarter(0.5, 2),
+        fc.integer({ min: 1, max: 8 }),
+        fc.double({ min: 0, max: 1, noNaN: true }),
+        (lowMin, lowW, gap, upW, hq, frac) => {
+          const lower = { min: lowMin, max: lowMin + lowW };
+          const upper = { min: lower.max + gap, max: lower.max + gap + upW };
+          const h = Math.min(hq / 8, lowW / 2, upW / 2);
+          fc.pre(h > 0);
+          for (const order of [[lower, upper], [upper, lower]]) {
+            const spec = exactSpec(order, h);
+            const lo = spec.phases[order[0] === lower ? 0 : 1]!;
+            const up = spec.phases[order[0] === lower ? 1 : 0]!;
+            // In (upper.max - h, upper.max]: frac 0 is upper.max itself.
+            const vUp = upper.max - frac * h * (1 - 1e-9);
+            const e1 = createEngine(spec);
+            e1.push(exactFrame(0, (lower.min + lower.max) / 2));
+            expect(e1.phase).toBe(lo.id);
+            e1.push(exactFrame(50, vUp));
+            expect(e1.phase).toBe(up.id);
+            // In [lower.min, lower.min + h).
+            const vDown = lower.min + frac * h * (1 - 1e-9);
+            const e2 = createEngine(spec);
+            e2.push(exactFrame(0, (upper.min + upper.max) / 2));
+            expect(e2.phase).toBe(up.id);
+            e2.push(exactFrame(50, vDown));
+            expect(e2.phase).toBe(lo.id);
+          }
+        },
+      ),
+      RUNS,
+    );
+  });
+});
+
+describe('property sweep: stale advance (R6d.6, R6f.3)', () => {
+  // Property 19b (R6d.6): advance(t) with t not newer than the latest frame changes nothing,
+  // so it does not restart a pending debounce.
+  it('P19b (stale advance): advance(t <= latest frame t) never changes the events', () => {
+    fc.assert(
+      fc.property(
+        fc.array(fc.tuple(fc.constantFrom(0.4, 0.4, 0, NaN), fc.integer({ min: 1, max: 200 }), fc.integer({ min: 0, max: 300 })), {
+          maxLength: 60,
+        }),
+        (steps) => {
+          const spec = formSpec({ max: 0.25 });
+          const plain = createEngine(spec);
+          const stale = createEngine(spec);
+          let t = 0;
+          for (const [d, dt, back] of steps) {
+            t += dt;
+            const f = Number.isNaN(d) ? nanFrame(t) : offsetFrame(t, d);
+            const a = plain.push(f);
+            const b = stale.push(f);
+            expect(stale.advance(t - back)).toEqual([]);
+            expect(b).toEqual(a);
+          }
+        },
+      ),
+      RUNS,
+    );
   });
 });

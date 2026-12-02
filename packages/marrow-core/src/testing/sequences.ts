@@ -1,7 +1,7 @@
 import { LM } from '../landmarks';
 import { metricHysteresis } from '../spec/hysteresis';
 import type { MovementSpec } from '../spec/schema';
-import { subtractClosed, type Interval } from '../spec/validate';
+import { entryIntervals, type Interval } from '../spec/validate';
 import type { Frame, Landmark } from '../types';
 
 /**
@@ -38,22 +38,13 @@ export type Witness = { value: number; halfWidth: number };
 
 /**
  * Transition witness for entering phase `q` from phase `p` (R10, P14): the midpoint of the
- * widest interval of q's entry band that lies outside p's retention band and outside the
- * entry bands of the phases before q other than p. Returns null if the band is empty.
+ * widest interval of `entryIntervals(spec, q, p)`, the values that move the engine from p to q
+ * (near-side entry bands minus p's retention band and the bands of earlier phases).
+ * Returns null if there is none.
  */
 export function witness(spec: MovementSpec, q: number, p: number): Witness | null {
-  const phases = spec.phases;
-  const Q = phases[q]!;
-  const P = phases[p]!;
-  const h = metricHysteresis(spec, Q.metric);
-  let rest: Interval[] = [{ lo: Q.min + h, hi: Q.max - h, loOpen: false, hiOpen: false }];
-  rest = subtractClosed(rest, P.min - h, P.max + h);
-  for (let k = 0; k < q; k++) {
-    if (k === p) continue;
-    rest = subtractClosed(rest, phases[k]!.min + h, phases[k]!.max - h);
-  }
   let best: Interval | undefined;
-  for (const i of rest) if (!best || i.hi - i.lo > best.hi - best.lo) best = i;
+  for (const i of entryIntervals(spec, q, p)) if (!best || i.hi - i.lo > best.hi - best.lo) best = i;
   if (!best) return null;
   return { value: (best.lo + best.hi) / 2, halfWidth: (best.hi - best.lo) / 2 };
 }

@@ -39,10 +39,44 @@ export function subtractClosed(list: Interval[], a: number, b: number): Interval
   return out;
 }
 
+/**
+ * Values that move the engine from phase `i` into phase `j`, when both use one metric (R5.8).
+ * The engine leaves `i` only outside its retention band `[min - h, max + h]`. Above it, `j` is
+ * entered on `[j.min + h, j.max]`; below it, on `[j.min, j.max - h]` (only the edge facing `i` is
+ * shrunk). Earlier phases (first match) shadow `j` with their own entry bands. `skip(k)` leaves
+ * phase `k` out of the shadowing.
+ */
+export function entryIntervals(
+  spec: MovementSpec,
+  j: number,
+  i: number,
+  skip: (k: number) => boolean = () => false,
+): Interval[] {
+  const q = spec.phases[j]!;
+  const p = spec.phases[i]!;
+  const h = metricHysteresis(spec, q.metric);
+  const closed = (lo: number, hi: number): Interval[] => [{ lo, hi, loOpen: false, hiOpen: false }];
+  let up = subtractClosed(closed(q.min + h, q.max), -Infinity, p.max + h);
+  let down = subtractClosed(closed(q.min, q.max - h), p.min - h, Infinity);
+  for (let k = 0; k < j; k++) {
+    const e = spec.phases[k]!;
+    if (k === i || e.metric !== q.metric || skip(k)) continue;
+    up = subtractClosed(up, e.min + h, e.max);
+    down = subtractClosed(down, e.min, e.max - h);
+  }
+  return [...up, ...down];
+}
+
 /** Cross-reference, hysteresis and reachability checks (R5.6 to R5.8, R6d.4). */
 export function validateSpec(spec: MovementSpec, ctx: Ctx): void {
   const issue = (path: (string | number)[], message: string) =>
     ctx.addIssue({ code: 'custom', path, message });
+
+  for (const [name, m] of Object.entries(spec.metrics)) {
+    if (m.kind !== 'offset' || m.facing === undefined) continue;
+    if (m.axis !== 'x') issue(['metrics', name, 'facing'], 'facing only applies to an offset on axis "x"');
+    if (m.facing[0] === m.facing[1]) issue(['metrics', name, 'facing'], 'facing needs two different landmarks');
+  }
 
   const phaseIds = new Set<string>();
   spec.phases.forEach((p, i) => {
@@ -69,17 +103,9 @@ export function validateSpec(spec: MovementSpec, ctx: Ctx): void {
   // Reachability between phases that share a metric, with first-match shadowing.
   spec.phases.forEach((q, j) => {
     if (!hysteresisOk[j]) return;
-    const h = metricHysteresis(spec, q.metric);
     spec.phases.forEach((p, i) => {
       if (i === j || p.metric !== q.metric || !hysteresisOk[i]) return;
-      let rest: Interval[] = [{ lo: q.min + h, hi: q.max - h, loOpen: false, hiOpen: false }];
-      rest = subtractClosed(rest, p.min - h, p.max + h);
-      for (let k = 0; k < j && rest.length > 0; k++) {
-        const e = spec.phases[k]!;
-        if (k === i || e.metric !== q.metric || !hysteresisOk[k]) continue;
-        rest = subtractClosed(rest, e.min + h, e.max - h);
-      }
-      if (rest.length === 0) {
+      if (entryIntervals(spec, j, i, (k) => !hysteresisOk[k]).length === 0) {
         issue(
           ['phases', j],
           `phase "${q.id}" can never be entered from phase "${p.id}": its entry band is covered by the retention band of "${p.id}" or the entry bands of earlier phases`,

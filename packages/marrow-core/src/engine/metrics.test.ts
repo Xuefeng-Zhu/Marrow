@@ -255,3 +255,61 @@ describe('aspect correction (frame.aspect)', () => {
     expect(JSON.stringify(f)).toBe(before);
   });
 });
+
+describe('offset relative to facing (review finding: lunge offsets point the wrong way on a real camera)', () => {
+  const facingSpec = () =>
+    spec({
+      metrics: {
+        elbow: { kind: 'angle', points: ['leftShoulder', 'leftElbow', 'leftWrist'] },
+        shift: { kind: 'offset', points: ['leftKnee', 'leftAnkle'], axis: 'x', facing: ['leftFootIndex', 'leftHeel'] },
+        raw: { kind: 'offset', points: ['leftKnee', 'leftAnkle'], axis: 'x' },
+      },
+    });
+  const mirror = (f: Frame): Frame => ({ ...f, landmarks: f.landmarks.map((l) => ({ ...l, x: 1 - l.x })) });
+  /** Knee `dx` ahead of the ankle, toes pointing +x. */
+  const footFrame = (dx: number): Frame =>
+    frame({
+      [LM.leftAnkle]: { x: 0.5, y: 0.9 },
+      [LM.leftKnee]: { x: 0.5 + dx, y: 0.7 },
+      [LM.leftHeel]: { x: 0.48, y: 0.92 },
+      [LM.leftFootIndex]: { x: 0.56, y: 0.93 },
+    });
+
+  it('is positive towards the facing direction, whichever way the person faces', () => {
+    const s = facingSpec();
+    const right = evaluateMetrics(s, footFrame(0.1));
+    const left = evaluateMetrics(s, mirror(footFrame(0.1)));
+    expect(right.shift).toBeCloseTo(0.25, 9);
+    expect(left.shift).toBeCloseTo(0.25, 9);
+    expect(left.raw).toBeCloseTo(-0.25, 9);
+  });
+
+  it('is NaN when the facing landmarks are hidden or level in x', () => {
+    const s = facingSpec();
+    const hidden = footFrame(0.1);
+    hidden.landmarks[LM.leftHeel] = { ...hidden.landmarks[LM.leftHeel]!, visibility: 0 };
+    expect(evaluateMetrics(s, hidden).shift).toBeNaN();
+    const level = footFrame(0.1);
+    level.landmarks[LM.leftHeel] = { ...level.landmarks[LM.leftHeel]!, x: 0.56 };
+    expect(evaluateMetrics(s, level).shift).toBeNaN();
+  });
+
+  it('P-facing: a facing-relative offset is unchanged by mirroring the frame horizontally, at any aspect', () => {
+    const pt = fc.record({ x: fc.double({ min: 0, max: 1, noNaN: true }), y: fc.double({ min: 0, max: 1, noNaN: true }) });
+    fc.assert(
+      fc.property(pt, pt, pt, pt, fc.double({ min: 0.5, max: 2, noNaN: true }), (knee, ankle, heel, toe, aspect) => {
+        fc.pre(Math.abs(toe.x - heel.x) > 1e-3);
+        const f: Frame = {
+          ...frame({ [LM.leftKnee]: knee, [LM.leftAnkle]: ankle, [LM.leftHeel]: heel, [LM.leftFootIndex]: toe }),
+          aspect,
+        };
+        const s = facingSpec();
+        const a = evaluateMetrics(s, f).shift!;
+        const b = evaluateMetrics(s, mirror(f)).shift!;
+        expect(b).toBeCloseTo(a, 9);
+        expect(Math.abs(a)).toBeCloseTo(Math.abs(evaluateMetrics(s, f).raw!), 9);
+      }),
+      RUNS,
+    );
+  });
+});

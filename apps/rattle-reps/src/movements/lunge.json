@@ -7,8 +7,8 @@
   "minRepMs": 700,
   "metrics": {
     "kneeAngle": { "kind": "angle", "points": ["leftHip", "leftKnee", "leftAnkle"] },
-    "kneeShift": { "kind": "offset", "points": ["leftKnee", "leftAnkle"], "axis": "x" },
-    "torsoLean": { "kind": "offset", "points": ["leftShoulder", "leftHip"], "axis": "x" }
+    "kneeShift": { "kind": "offset", "points": ["leftKnee", "leftAnkle"], "axis": "x", "facing": ["leftFootIndex", "leftHeel"] },
+    "torsoLean": { "kind": "offset", "points": ["leftShoulder", "leftHip"], "axis": "x", "facing": ["leftFootIndex", "leftHeel"] }
   },
   "phases": [
     { "id": "standing", "metric": "kneeAngle", "min": 150, "max": 180 },
