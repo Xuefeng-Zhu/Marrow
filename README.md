@@ -153,6 +153,39 @@ Both apps can run in demo clip mode, with no camera. Rattle Reps asks for the ca
 | `tools/marrow-mcp`, `powers/marrow-movements` | Kiro tooling for movement specs |
 | `.kiro/` | Specs, steering, hooks, agents, workflow, MCP config |
 
+## Replays
+
+```bash
+npm run demo:threshold                 # one JSON threshold changed in memory, same engine
+npm run demo:threshold -- bent-band    # a phase band instead of a form-rule limit
+npm run smoke                          # browser demo paths of both apps (Chromium, not part of npm test)
+```
+
+`demo:threshold` replays `packages/marrow-core/fixtures/elbow-cycle-3reps.json` through the engine with `specs/elbow-cycle.json` as committed, then with one number changed in a copy of the spec, and prints both event lists side by side (`*` marks rows that differ, `hold:tick` is left out):
+
+```
+change  formRules[elbow-drift].max: 0.25 -> 0.45 (in memory; no file is written)
+  ...
+   3750  phase extended > bent                 |  3750  phase extended > bent
+*  4500  WARN elbow-drift (0.4)                |
+   3750  hold:start bent-hold                  |  3750  hold:start bent-hold
+   5650  phase bent > extended                 |  5650  phase bent > extended
+   5650  REP 2                                 |  5650  REP 2
+  ...
+reps      before 3   after 3
+warnings  before 1 (elbow-drift@4500)   after 0
+```
+
+`bent-band` narrows `phases[bent].max` from 70 to 55. The clip bends to 50°, and entering the band needs 55 − 8 (hysteresis) = 47°, so the result is 0 reps and 0 warnings. `tools/replays` tests pin both diffs and check that a run leaves every file under `packages/marrow-core` byte-identical (sha256).
+
+Planted landmark-loss replays run the demo clips through each app's own controller with smoothing on. A window of frames is blanked in two ways: dropped with `onPoseLost`, as the webcam source does, or sent with zero visibility. The tests are `apps/rattle-reps/src/session/demoPath.test.ts` and `apps/steady/src/session/demoPath.test.ts`:
+
+- Squat: nothing is emitted inside the window and no rep or warning is added. A rep whose bottom was blanked is dropped, and later reps and cues come back on time. With no frames for 2 s the "get back in frame" flag shows, and it clears on the next frame. A fast-check property covers any window.
+- Right-leg stance: a gap of up to `holdGapMs` (1 s) is bridged, so the result is still 8.3 s sway. A longer gap stops the test with "The camera lost sight of you." at the last frame where the pose was seen, and no sway is reported.
+- Both files also pin the judge-path values through the smoothed controller. The squat gives 6 reps, "Sink a little deeper" twice and "Push your knees out" once. The right-leg stance gives 8.3 s and "You swayed past the limit."
+
+`npm run smoke` builds both apps, serves them with `vite preview`, and clicks the same paths in Chromium. One time setup: `npx playwright install chromium`, plus `npx playwright install-deps chromium` on Linux.
+
 ## License
 
 MIT, see [LICENSE](LICENSE).
