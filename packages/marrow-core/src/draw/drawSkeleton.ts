@@ -129,18 +129,21 @@ function drawBones(ctx: CanvasRenderingContext2D, frame: Frame, style: SkeletonS
     const rs = pt(LM.rightShoulder);
     const lh = pt(LM.leftHip);
     const rh = pt(LM.rightHip);
-    const neckBase = ls && rs ? mid(ls, rs) : null;
-    const pelvisMid = lh && rh ? mid(lh, rh) : null;
+    // With the far side hidden (a side-on view), the visible shoulder or hip stands in for the pair.
+    const shoulders = [ls, rs].filter((p): p is P => p !== null);
+    const hips = [lh, rh].filter((p): p is P => p !== null);
+    const neckBase = ls && rs ? mid(ls, rs) : (shoulders[0] ?? null);
+    const pelvisMid = lh && rh ? mid(lh, rh) : (hips[0] ?? null);
     const shoulderW = ls && rs ? len(sub(ls, rs)) : 0;
 
     // Torso: spine, ribcage, pelvis.
-    if (neckBase && pelvisMid) drawTorso(ctx, neckBase, pelvisMid, ls!, rs!, lh!, rh!, lw);
-    else if (pelvisMid) drawPelvis(ctx, pelvisMid, lh!, rh!, null, lw, 0);
+    if (neckBase && pelvisMid) drawTorso(ctx, neckBase, pelvisMid, ls && rs ? sub(ls, rs) : null, hips, lw);
+    else if (pelvisMid) drawPelvis(ctx, pelvisMid, hips, null, lw, 0);
 
-    // Clavicles: from the base of the neck out to each shoulder.
-    if (neckBase) {
-      bone(ctx, neckBase, ls!, lw * 0.8);
-      bone(ctx, neckBase, rs!, lw * 0.8);
+    // Clavicles: from the base of the neck out to each shoulder (none when only one shoulder shows).
+    if (ls && rs && neckBase) {
+      bone(ctx, neckBase, ls, lw * 0.8);
+      bone(ctx, neckBase, rs, lw * 0.8);
     }
 
     // Legs and feet.
@@ -236,28 +239,22 @@ function bone(ctx: CanvasRenderingContext2D, a: P, b: P, w: number): void {
   }
 }
 
-function drawTorso(
-  ctx: CanvasRenderingContext2D,
-  top: P,
-  bottom: P,
-  ls: P,
-  rs: P,
-  lh: P,
-  rh: P,
-  lw: number,
-): void {
+/**
+ * Spine, ribcage and pelvis from the base of the neck (`top`) to the middle of the hips (`bottom`).
+ * `across` is right shoulder to left shoulder when both show, else null (a side-on view).
+ */
+function drawTorso(ctx: CanvasRenderingContext2D, top: P, bottom: P, across: P | null, hips: P[], lw: number): void {
   const axis = sub(bottom, top);
   const T = len(axis);
   if (!fin(T) || T < 1e-6) {
-    drawPelvis(ctx, bottom, lh, rh, null, lw, 0);
+    drawPelvis(ctx, bottom, hips, null, lw, 0);
     return;
   }
   const down = mul(axis, 1 / T);
-  // Unit vector across the body, pointing from the right shoulder towards the left one.
+  // Unit vector across the body, pointing from the right shoulder towards the left one when known.
   let side = { x: -down.y, y: down.x };
-  const across = sub(ls, rs);
-  if (across.x * side.x + across.y * side.y < 0) side = mul(side, -1);
-  const shoulderHalf = Math.max(len(across) / 2, T * 0.24);
+  if (across && across.x * side.x + across.y * side.y < 0) side = mul(side, -1);
+  const shoulderHalf = Math.max(across ? len(across) / 2 : 0, T * 0.24);
 
   // Ribcage: curved rib pairs hanging from the upper half of the spine, then a sternum.
   const ribs = [0.95, 1.0, 0.96, 0.86, 0.72];
@@ -284,19 +281,19 @@ function drawTorso(
   const count = Math.max(3, Math.min(18, Math.round(T / (lw * 2.6))));
   for (let k = 0; k <= count; k++) disc(ctx, add(top, mul(down, (T * k) / count)), lw * 0.55);
 
-  drawPelvis(ctx, bottom, lh, rh, { down, side }, lw, T);
+  drawPelvis(ctx, bottom, hips, { down, side }, lw, T);
 }
 
+/** The pelvis centred on `c`, joined to each visible hip socket in `hips` (one or two points). */
 function drawPelvis(
   ctx: CanvasRenderingContext2D,
   c: P,
-  lh: P,
-  rh: P,
+  hips: P[],
   frameAxes: { down: P; side: P } | null,
   lw: number,
   torso: number,
 ): void {
-  const across = sub(lh, rh);
+  const across = hips.length === 2 ? sub(hips[0]!, hips[1]!) : { x: 0, y: 0 };
   const hipW = len(across);
   if (!fin(hipW)) return;
   let side: P;
@@ -313,8 +310,7 @@ function drawPelvis(
   const half = Math.max(hipW / 2, torso * 0.15, lw * 2);
   const rot = Math.atan2(side.y, side.x);
   // Lines out to each hip socket, so the thigh bones join the pelvis.
-  line(ctx, c, lh, lw * 0.8);
-  line(ctx, c, rh, lw * 0.8);
+  for (const h of hips) line(ctx, c, h, lw * 0.8);
   // Two wings of the hip bone and the sacrum between them, with a hole in each wing.
   const wings = [1, -1].map((sign) => ({
     at: add(add(c, mul(side, half * 0.58 * sign)), mul(down, -half * 0.3)),

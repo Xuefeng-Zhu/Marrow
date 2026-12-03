@@ -1,6 +1,7 @@
 import fc from 'fast-check';
 import { describe, expect, it } from 'vitest';
 import type { Frame, Landmark } from '../types';
+import { LM } from '../landmarks';
 import { POSE_CONNECTIONS } from './connections';
 import { drawSkeleton, type SkeletonStyle } from './drawSkeleton';
 
@@ -233,6 +234,32 @@ describe("drawSkeleton shape: 'bones'", () => {
     drawSkeleton(ctx, f, bones);
     expect(log.closed).toBe(0);
     expect(log.arcs).toBeGreaterThan(0); // the body is still drawn
+  });
+
+  it('keeps the spine, ribcage and pelvis when the far-side shoulder and hip are hidden (side-on view)', () => {
+    for (const hidden of [
+      [LM.rightShoulder, LM.rightHip],
+      [LM.leftShoulder, LM.leftHip],
+      [LM.rightShoulder],
+      [LM.leftHip],
+    ]) {
+      const f = standing();
+      for (const i of hidden) f.landmarks[i]!.visibility = 0.1;
+      const { ctx, log } = strictCtx();
+      drawSkeleton(ctx, f, bones);
+      expect(log.curves).toBeGreaterThanOrEqual(10 + 3); // five rib pairs plus the jaw
+      expect(log.ellipses).toBeGreaterThanOrEqual(4); // cranium, eye sockets, at least one hip wing
+      expect(log.depth).toBe(0);
+    }
+  });
+
+  it('draws a torso from one shoulder and one hip alone', () => {
+    const f = standing();
+    for (let i = 0; i < 33; i++) if (i !== LM.leftShoulder && i !== LM.leftHip) f.landmarks[i]!.visibility = 0;
+    const { ctx, log } = strictCtx();
+    drawSkeleton(ctx, f, bones);
+    expect(log.curves).toBe(10);
+    expect(log.closed).toBe(0);
   });
 
   it('draws nothing when nothing is visible, and nothing for an empty frame', () => {
