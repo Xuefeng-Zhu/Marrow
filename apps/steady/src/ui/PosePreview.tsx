@@ -6,12 +6,13 @@ import type { SourceMode } from '../session/machine';
 import type { TestDef } from '../tests';
 import styles from './ui.module.css';
 
-/** Calm teal bones with a warm brown joint, matching the tokens in global.css. */
+/** Calm teal bones with a warm brown joint, matching the tokens in global.css, drawn as a cartoon skeleton. */
 export const SKELETON_STYLE: SkeletonStyle = {
   boneColor: '#0a5560',
   jointColor: '#7a3e00',
-  lineWidth: 4,
+  lineWidth: 6,
   jointRadius: 5,
+  shape: 'bones',
 };
 
 export const CANVAS_WIDTH = 640;
@@ -123,7 +124,7 @@ export function PosePreview({ test, mode, onError }: Props) {
         role="img"
         aria-label={camera ? 'Skeleton drawn over your pose from the camera' : 'Skeleton drawn from the demo clip'}
       >
-        A line drawing of a skeleton that follows the pose.
+        A drawing of a skeleton that follows the pose.
       </canvas>
       {camera ? (
         <p role="status" className={ready ? styles.ready : styles.notReady}>
