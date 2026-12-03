@@ -94,8 +94,9 @@ export function SkeletonCanvas({ subscribe, reps, cue, mirror, now = defaultNow,
         drawSkeleton(ctx, f, {
           boneColor: tinted ? TOKENS['--warn'] : TOKENS['--bone'],
           jointColor: tinted ? TOKENS['--warn'] : TOKENS['--pumpkin'],
-          lineWidth: 5,
+          lineWidth: 7,
           jointRadius: 6,
+          shape: 'bones',
         });
         ctx.restore();
       }
