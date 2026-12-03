@@ -2,7 +2,7 @@
 
 **A literal skeleton for the browser: describe a movement as JSON, and Marrow turns live or recorded pose landmarks into rep, hold and form events, on-device.**
 
-Demo video: <YOUTUBE_URL — coming>
+Demo video: https://youtu.be/OR0zgk7xuvQ
 
 **Live apps (no install, no camera needed):**
 
