@@ -106,7 +106,7 @@ Neither app has engine code. Adding an exercise means adding a JSON spec and a c
 
 ## Claims and evidence
 
-`npm test` at `52cbe54` (Node 22): **858 tests in 74 files pass**. That is 208 in marrow-core (11 files), 317 in Rattle Reps (30), 312 in Steady (30) and 21 in the MCP server (3). The core and app logic use fast-check property tests, numbered after each spec's requirements (index: [`docs/pbt-sweep.md`](docs/pbt-sweep.md)).
+`npm test` at `42e29d8` (Node 22): **888 tests in 78 files pass**. That is 217 in marrow-core (11 files), 324 in Rattle Reps (31), 318 in Steady (31), 21 in the MCP server (3) and 8 in the replays package (2). 121 of them are fast-check property checks (31 files). The core and app logic use fast-check property tests, numbered after each spec's requirements (index: [`docs/pbt-sweep.md`](docs/pbt-sweep.md)).
 
 | Claim | Fixture | Expected | Test (file path) |
 | --- | --- | --- | --- |

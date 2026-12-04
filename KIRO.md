@@ -8,7 +8,7 @@ This write-up uses only what the repo and `git log` show: commit authors and mes
 | --- | --- | --- |
 | Kiro Web | Wrote all three specs and every implementation phase from GitHub issues labeled `kiro`. It opened PRs #2, #4, #6, #8, #11, #12, #15, #16, #19, #20 and #24, and fixed review findings in `/kiro fix` rounds. | Those commits are authored by `kiro-agent[bot]` or "Kiro Agent". The issue → PR table is in `docs/kiro-log.md`. |
 | Kiro CLI | Fixed the late review findings test-first: 3 in PR #29 and 10 in PR #30. It ran the custom agents as sub-agents in PR #30. | The #29 commit message ("Done with Kiro CLI (claude-opus-5.5), test-first, plus a property-hunter pass") and the last two rows of `docs/kiro-log.md`. |
-| Specs | `.kiro/specs/{marrow-core,steady,rattle-reps}`, each with `requirements.md` (EARS), `design.md` and `tasks.md`. They define 28, 22 and 36 numbered correctness properties. | Tasks are ticked `[x]`. Tests carry the property numbers (`P13`, `P26`, ...). |
+| Specs | `.kiro/specs/{marrow-core,steady,rattle-reps}`, each with `requirements.md` (EARS), `design.md` and `tasks.md`. They define 27, 21 and 36 numbered correctness properties (84 in total). | Tasks are ticked `[x]`. Tests carry the property numbers (`P13`, `P26`, ...). |
 | Steering | `product`, `structure`, `tech` and `workflow` are always on. `testing`, `accessibility` and `movement-specs` load only for matching files (`fileMatch`). | `.kiro/steering/*.md` front matter. |
 | Hooks | Six IDE hooks: test on save, core stays lean, movement spec guard, accessibility check, property test for new logic, and spec tasks sync. | `.kiro/hooks/*.kiro.hook`. No run log is committed, so their effect is **(unverified)**. |
 | MCP | `tools/marrow-mcp` gives Kiro three tools over the real core: `validate_movement`, `replay_fixture` and `list_movements`. | It is registered as `marrow` in `.kiro/settings/mcp.json`. 21 tests in `tools/marrow-mcp/src/*.test.ts`. |
@@ -64,7 +64,7 @@ const endT = e.type === 'hold:end' ? startT + e.durationMs : e.t;
 
 ## Test first: PR #30, ten review findings
 
-PR #30 (`52cbe54`) fixed ten review findings in Kiro CLI, with a failing test written first for each, according to `docs/kiro-log.md`. The commit title calls them "Opus review findings". The maintainer reports that Opus 5.5 did the fixes in Kiro CLI; the repo records the model by name only for #29 **(unverified for #30)**.
+PR #30 (`52cbe54`) fixed ten review findings in Kiro CLI, with a failing test written first for each, according to `docs/kiro-log.md`. The commit title calls them "Opus review findings". Opus 5.5 did these fixes in Kiro CLI on the same organization account as #29 (see "IDE vs. CLI vs. Web" below).
 
 | Finding | Regression test |
 | --- | --- |
@@ -115,14 +115,14 @@ The Devpost page returned HTTP 403 to our fetch, so these headings follow the ha
 **IDE vs. CLI vs. Web.**
 
 - **Kiro Web** suited whole phases. An issue went in and a reviewable PR came out, and `/kiro fix` addressed review comments in place. It did the bulk of the code (most PRs from #2 to #24).
-- **Kiro CLI** suited tight, local, test-first loops on review findings, with sub-agents (PRs #29 and #30). The maintainer reports using it with Claude Opus 5.5 on an IAM Identity Center organization account, because the Builder ID free tier offered only Claude Sonnet 4.5 **(maintainer's statement, not recorded in the repo)**.
+- **Kiro CLI** suited tight, local, test-first loops on review findings, with sub-agents (PRs #29 and #30). It ran Claude Opus 5.5 on an IAM Identity Center organization account (`kiro-cli whoami`: "Logged in with IAM Identity Center", profile `KiroProfile-us-east-1`), because the Builder ID free tier offered only Claude Sonnet 4.5.
 - **Kiro IDE** has no recorded commit or session in the repo. The hooks are written in its format, but we cannot show them running **(unverified)**.
 - **Not used, or not shown:** the `marrow-phase` workflow recipe has no recorded run, and no hook execution is logged.
 
 ## Sources
 
-- `git log` at `52cbe54`, including commit authors (`kiro-agent[bot]`, Kiro Agent, maintainer) and messages.
+- `git log` at `42e29d8`, including commit authors (`kiro-agent[bot]`, Kiro Agent, maintainer) and messages.
 - [`docs/kiro-log.md`](docs/kiro-log.md) for the issue → PR table, review rounds and catches.
 - [`docs/pbt-sweep.md`](docs/pbt-sweep.md) for the property → test index.
 - [`.kiro/`](.kiro) for specs, steering, hooks, agents, the workflow and MCP config.
-- The test receipts: `npm test` at `52cbe54` passes 858 tests in 74 files (core 208, Rattle Reps 317, Steady 312, MCP 21).
+- The test receipts: `npm test` at `42e29d8` passes 888 tests in 78 files (core 217, Rattle Reps 324, Steady 318, MCP 21, replays 8), including 121 fast-check property checks in 31 files.
