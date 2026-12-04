@@ -5,3 +5,6 @@ coverage/
 *.log
 .env*
 # NOTE: /.kiro is intentionally committed. Never ignore it.
+# Playwright smoke test output (npm run smoke)
+tools/smoke/test-results/
+playwright-report/

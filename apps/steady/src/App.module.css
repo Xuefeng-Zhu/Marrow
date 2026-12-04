@@ -1,0 +1,59 @@
+.shell {
+  display: flex;
+  flex-direction: column;
+  min-height: 100vh;
+}
+
+.skip {
+  position: absolute;
+  left: 0.75rem;
+  top: -4rem;
+  z-index: 10;
+  padding: 0.75rem 1.25rem;
+  background: var(--accent);
+  color: var(--accent-text);
+  border-radius: var(--radius);
+}
+
+.skip:focus {
+  top: 0.75rem;
+}
+
+.header {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  padding: 1rem;
+  background: var(--surface);
+  border-bottom: 1px solid var(--muted);
+}
+
+.brand {
+  margin: 0;
+  font-size: 1.5rem;
+}
+
+.mark {
+  color: var(--bone);
+  flex: none;
+}
+
+.main {
+  flex: 1;
+  width: 100%;
+  max-width: 44rem;
+  margin: 0 auto;
+  padding: 1.5rem 1rem 2rem;
+}
+
+.footer {
+  padding: 1rem;
+  background: var(--surface);
+  border-top: 1px solid var(--muted);
+  color: var(--muted);
+}
+
+.footer p {
+  max-width: 44rem;
+  margin: 0.25rem auto;
+}
